@@ -1,0 +1,51 @@
+# Student Guide — Understanding Roads of the Pharaohs (CSC-317)
+
+This guide explains the codebase in plain, presentation-ready language so every team member can trace gameplay, physics, and 3D graphics logic during the professor Q&A.
+
+---
+
+## 1. Key Scripts to Know (Overview)
+
+| Script | Responsibility | Important Concepts for CSC-317 |
+|---|---|---|
+| `Assets/Scripts/GameDataModels.cs` | Pure C# data & rules (cities, cargo, capacities, 6 missions, exact-once rewards, harbor zone math) | Clean separation between game logic and Unity rendering; easily unit-tested in .NET |
+| `Assets/Scripts/NileWorldBuilder.cs` | Procedurally generates terrain mesh, water quad, King's Road, 4 cities, vehicles, and lighting | Mesh vertices/triangles/UVs/normals, directional lighting, fog, URP materials |
+| `Assets/Scripts/ThirdPersonOrbitCamera.cs` | Third-person follow & orbit camera | Euler angles, quaternion orbit offset, exponential smoothing, `SphereCast` wall collision |
+| `Assets/Scripts/PlayerCharacterController.cs` | Player movement, animations, vehicle seating, safe exit | `CharacterController`, camera-relative vectors, animator bools (`IsMoving`, `IsSeated`), `Physics.CheckCapsule` |
+| `Assets/Scripts/OxCartVehicle.cs` | Land cart acceleration/steering, terrain pitch, visible cargo | Terrain slope `Atan2`, parented 3D cargo props/animals/soldiers matching `CargoHold` |
+| `Assets/Scripts/NileBoatVehicle.cs` | Nile boat sailing physics, wave bob/roll/pitch, 4-city docking | Rudder angular velocity damping, trigonometric wave motion, visible deck cargo/troops |
+| `Assets/Scripts/CityHarborZone.cs` | Forgiving harbor trigger volume & glowing buoys | `BoxCollider.isTrigger`, `OnTriggerEnter`/bounds overlap, dynamic material color state |
+| `Assets/Scripts/PlayerInputHandler.cs` | Unified PC keyboard/mouse & Android touch input | Platform-independent `MoveAxis`, `LookDelta`, `InteractPressed` |
+| `Assets/Scripts/GameHudController.cs` | ScreenSpaceOverlay HUD, Mission Board, Market/Station modals, Touch UI | `CanvasScaler`, `RectTransform`, live data binding to `PharaohRoadSession` |
+| `Assets/Scripts/PharaohAudioManager.cs` | Curated CC0 music, wind/river/town proximity ambience & foley | Spatial volume interpolation by distance to Nile / cities |
+| `Assets/Scripts/RoadsOfThePharaohsGame.cs` | Main game loop connecting world, mission timer, vehicles, and UI | Central coordinator; emits `Frame 5 rendered` startup telemetry |
+
+---
+
+## 2. How Core Systems Work (Q&A Explanations)
+
+### Player Movement & Camera
+- **Camera-Relative Movement (`PlayerCharacterController.StepOnFoot`):** Reads `Camera.main.transform.forward` and `.right`, zeroes their `Y` components so the player stays horizontal, normalizes, and moves via Unity's `CharacterController.Move` with gravity (`-22 m/s²`).
+- **Orbit Camera (`ThirdPersonOrbitCamera.LateUpdate`):** Rotates `(0, 0, -distance)` by `Quaternion.Euler(_pitch, _yaw, 0)`. Before placing the camera, `Physics.SphereCast` checks for buildings/cliffs and pulls the camera closer so geometry never blocks the view.
+
+### Vehicle Mounting & Seating Animation
+- When mounting the Ox-Cart (`DriverSeat`) or Nile Boat (`CaptainSeat`), `PlayerCharacterController.MountToSeat`:
+  1. Disables `CharacterController` and clears pending ground interactables.
+  2. Parents the player directly onto the seat anchor (`SetParent(seatAnchor, false)`) with inverse lossy-scale compensation so the player stays human-sized regardless of vehicle scale.
+  3. Sets Animator boolean `IsSeated = true`, which triggers the real `HumanArmature|Man_Sitting` clip baked into `Assets/Resources/MerchantPlayerAnimator.controller`.
+  4. Locks `localPosition = Vector3.zero` and `localRotation = Quaternion.identity` in `LateUpdate` so the player rides smoothly without drifting or sliding over bumps/waves.
+- On exiting (`DismountSafely`), multiple side/rear exit candidates are tested against deep water (`IsDeepWater`) and obstacle capsules (`Physics.CheckCapsule`) before snapping safely to ground or wooden pier surfaces.
+
+### Mission Progression & Cargo Integrity
+- `PharaohRoadSession` owns `Satchel (16)`, `CartHold (24)`, and `BoatHold (36)`. Weights (`Grain=1`, `Timber=2`, `Copper=2`, `Livestock=3`, `Soldiers=2`) prevent impossible overloads.
+- Whenever cargo changes (`UiBuy`, `UiCollectSpecial`, `Transfer`, `UiSellAllAtCity`, `UiDeliverToCity`), `SyncAllCargoVisuals()` rebuilds the visible 3D sacks, lumber, copper crates, livestock pen animals, and armed soldier passengers on the cart/boat directly from the authoritative `CargoHold` counts.
+- Rewards are guarded by `_paidMissionRewards` (`HashSet<string>`) and `RewardPaid` so every mission pays exactly once.
+
+### Forgiving Harbor Arrival Triggers
+- Each of the 4 cities (`Edfu`, `Thebes`, `Abydos`, `Memphis`) has a `CityHarborZone` trigger (`28m × 10m × 36m`) highlighted by a glowing perimeter frame and 4 buoys.
+- `HarborZoneMath` checks both `BoxCollider` bounds overlap with the boat's hull collider and horizontal distance so docking works smoothly from any angle without pixel-hunting. Entering turns the harbor markers from amber to bright green.
+
+### Lighting, Textures, Materials & Shaders
+- **Terrain (`CreateTerrainMesh`):** Built programmatically from height function `SampleGroundHeight(x, z)` so west-bank towns sit on flat sandstone (`y = 1.6m`), slope down at `x = 34..40m` into the submerged riverbed (`y = -2.6m`), and rise into desert cliffs on the east bank (`x >= 100m`).
+- **Lighting:** Warm `DirectionalLight` with soft shadows + `AmbientMode.Trilight` + linear fog.
+- **Shaders:** Uses URP `Custom/MobileCivilizationLit` (lit diffuse + normal + smoothness) and `Custom/MobileNileWater` (animated river water).
