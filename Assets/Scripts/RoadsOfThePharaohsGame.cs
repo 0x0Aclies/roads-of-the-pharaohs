@@ -330,6 +330,12 @@ namespace RoadsOfThePharaohs
                 new Vector2(thebesMeta.HarborCenterX, thebesMeta.HarborCenterZ));
             bool atThebesHarbor = distThebesHarbor <= 18.0f;
 
+            var curMeta = KingdomCatalog.GetCity(currentCity);
+            float distCurHarbor = Vector2.Distance(
+                new Vector2(trackedPos.x, trackedPos.z),
+                new Vector2(curMeta.HarborCenterX, curMeta.HarborCenterZ));
+            bool atCurrentHarbor = distCurHarbor <= 18.0f;
+
             CityId destCity = Session.ActiveMissionDef?.DestinationCity ?? CityId.Abydos;
             var destMeta = KingdomCatalog.GetCity(destCity);
             float distDestHarbor = Vector2.Distance(
@@ -357,6 +363,7 @@ namespace RoadsOfThePharaohs
                 IsNearCart = nearCart,
                 IsNearBoat = nearBoat,
                 IsAtThebesHarbor = atThebesHarbor,
+                IsAtCurrentHarbor = atCurrentHarbor,
                 IsAtDestinationHarbor = atDestHarbor,
                 DistanceToActiveWorldTarget = distTarget
             };

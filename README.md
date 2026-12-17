@@ -68,6 +68,6 @@ Every cargo category renders distinct 3D visuals aboard the cart and boat matchi
 ---
 
 ## Verification Summary (Isolated Build)
-- **Standalone Unit Tests (`Tests/RoadsTests.csproj`):** `19 passed, 0 failed, 0 skipped` (all 6 contracts, exact-once rewards, urgent timer/retry, capacity bounds & auto-hold spill, unlimited capacity mode, livestock destination matching, harbor math, `NavigationMath`, save/restore snapshots, card art mappings, and all 12 Pharaoh's Guide steps).
+- **Standalone Unit Tests (`Tests/RoadsTests.csproj`):** `21 passed, 0 failed, 0 skipped` (full 6-mission step-by-step playthrough with guide spotlights, exact-once rewards, urgent timer/retry, capacity bounds & auto-hold spill, unlimited capacity mode, livestock/military destination matching, harbor math, `NavigationMath`, save/restore snapshots, card art mappings, and all 12 Pharaoh's Guide steps).
 - **Windows x64 Build (`RoadsOfThePharaohs.exe`):** Built cleanly with `0` compile errors (`PE32+ x86-64 Windows GUI`); not executed on a Windows host.
 - **Android ARM64 Build (`RoadsOfThePharaohs.apk`, `com.csc317.roadsofthepharaohs`):** Built cleanly with `0` compile errors (`35 MB` APK, `20/20` card illustrations + `14` CC0 audio clips); verified live across Controls Guide, Stage A touch HUD, Cargo & Inventory, Travel Overview fast travel, and Pause/Free-Play controls on `DNY-NX9` (Android 16, `0` runtime errors).

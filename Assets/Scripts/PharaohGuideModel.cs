@@ -33,7 +33,8 @@ namespace RoadsOfThePharaohs
         InventoryTransferToCart = 8,
         InventoryTransferToBoat = 9,
         StationDeliverButton = 10,
-        MissionBoardAccept = 11
+        MissionBoardAccept = 11,
+        StationCollectButton = 12
     }
 
     /// <summary>
@@ -116,6 +117,7 @@ namespace RoadsOfThePharaohs
         public bool IsNearCart;
         public bool IsNearBoat;
         public bool IsAtThebesHarbor;
+        public bool IsAtCurrentHarbor;
         public bool IsAtDestinationHarbor;
         public float DistanceToActiveWorldTarget;
     }
@@ -788,7 +790,23 @@ namespace RoadsOfThePharaohs
 
             if (needTravelBetweenCities)
             {
-                // Guide player efficiently between cities using Boat on Nile or Cart -> Harbor
+                if (snap.IsMarketOpen || snap.IsStationDialogOpen)
+                {
+                    return new GuideActiveInstruction(
+                        true, false, false, allowSpotlight, false, Mode,
+                        $"ACTIVE MISSION · {step.MissionTitle.ToUpperInvariant()}",
+                        0, 0,
+                        $"Proceed to {KingdomCatalog.GetCity(step.TargetCity).DisplayName} (tap the highlighted Travel button or close menu).",
+                        step.StepText,
+                        $"Travel to {KingdomCatalog.GetCity(step.TargetCity).DisplayName}",
+                        GuideTargetKind.UiControl,
+                        step.TargetCity,
+                        step.TargetStation,
+                        GuideUiControlId.StationDeliverButton,
+                        "TravelToTargetBtn");
+                }
+
+                // Guide player efficiently between cities using Boat on Nile or harbor
                 if (snap.TransportMode == TransportMode.SailingBoat)
                 {
                     return new GuideActiveInstruction(
@@ -805,8 +823,7 @@ namespace RoadsOfThePharaohs
                         "DestinationHarbor");
                 }
 
-                // Transfer loose satchel cargo into boat if nearby boat/harbor, or head to local harbor to board boat
-                if (snap.IsAtThebesHarbor || snap.IsNearBoat)
+                if (snap.IsAtCurrentHarbor || (snap.CurrentCity == CityId.Thebes && snap.IsAtThebesHarbor) || snap.IsNearBoat)
                 {
                     return new GuideActiveInstruction(
                         true, false, false, allowSpotlight && bindings.TouchMode, true, Mode,
@@ -826,7 +843,7 @@ namespace RoadsOfThePharaohs
                     true, false, false, false, true, Mode,
                     $"ACTIVE MISSION · {step.MissionTitle.ToUpperInvariant()}",
                     0, 0,
-                    $"Head to {KingdomCatalog.GetCity(snap.CurrentCity).DisplayName} Harbor ({bindings.MoveLabel}) to sail for {KingdomCatalog.GetCity(step.TargetCity).DisplayName}.",
+                    $"Head to {KingdomCatalog.GetCity(snap.CurrentCity).DisplayName} Harbor ({bindings.MoveLabel}) or use MAP -> Travel Here for {KingdomCatalog.GetCity(step.TargetCity).DisplayName}.",
                     step.StepText,
                     $"Route: {step.RouteLabel} ({snap.DistanceToActiveWorldTarget:0}m)",
                     GuideTargetKind.Location,
@@ -855,11 +872,26 @@ namespace RoadsOfThePharaohs
 
             bool dialogOpen = snap.IsMarketOpen || snap.IsWarehouseOpen || snap.IsStationDialogOpen;
             GuideUiControlId modalControl = GuideUiControlId.None;
+            string modalHint = $"Follow golden indicator ({snap.DistanceToActiveWorldTarget:0}m) -> {bindings.InteractKey}";
             if (dialogOpen)
             {
-                modalControl = (step.TargetStation == ObjectiveStationTarget.CityMarket && !isDeliveryPhase)
-                    ? GuideUiControlId.MarketBuyPrimary
-                    : GuideUiControlId.StationDeliverButton;
+                if (!isDeliveryPhase && step.TargetStation == ObjectiveStationTarget.CityMarket)
+                {
+                    modalControl = GuideUiControlId.MarketBuyPrimary;
+                    modalHint = "Buy required cargo from this merchant";
+                }
+                else if (!isDeliveryPhase && (step.TargetStation == ObjectiveStationTarget.LivestockPen || step.TargetStation == ObjectiveStationTarget.MilitaryPost))
+                {
+                    modalControl = GuideUiControlId.StationCollectButton;
+                    modalHint = step.TargetStation == ObjectiveStationTarget.LivestockPen
+                        ? "Load livestock onto your vehicle"
+                        : "Muster soldiers onto your vehicle";
+                }
+                else
+                {
+                    modalControl = GuideUiControlId.StationDeliverButton;
+                    modalHint = "Confirm delivery / sale to complete contract";
+                }
             }
             else if (bindings.TouchMode && snap.NearbyStationTarget == step.TargetStation)
             {
@@ -878,9 +910,7 @@ namespace RoadsOfThePharaohs
                 0, 0,
                 step.StepText,
                 $"Contract Reward: +{step.RewardDeben} Deben",
-                dialogOpen
-                    ? (modalControl == GuideUiControlId.MarketBuyPrimary ? "Buy required cargo from this merchant" : "Confirm delivery / sale to complete step")
-                    : $"Follow golden indicator ({snap.DistanceToActiveWorldTarget:0}m) -> {bindings.InteractKey}",
+                modalHint,
                 kind,
                 step.TargetCity,
                 step.TargetStation,

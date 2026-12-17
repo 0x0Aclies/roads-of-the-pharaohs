@@ -75,7 +75,7 @@ Players can switch guidance modes anytime in **Settings** or manage the active t
 
 ## 5. Verification Results
 
-- **Unit Tests (`dotnet test Tests/RoadsTests.csproj --nologo`):** `Passed: 19, Failed: 0, Skipped: 0 (40 ms)` — covers all 6 contracts, 12 interactive tutorial steps, failed-buy/full-hold rejection, pause/resume/skip/replay & modes, dynamic multi-mission & EN touch/PC bindings, save/restore tutorial state, auto-hold spill + discard, unlimited capacity mode, and Livestock destination auto-matching.
+- **Unit Tests (`dotnet test Tests/RoadsTests.csproj --nologo`):** `Passed: 21, Failed: 0, Skipped: 0 (41 ms)` — covers all 6 contracts sequentially end-to-end (Mission 1 tutorial through Mission 6 completion), exact-once rewards, multi-commodity Market spotlight transitions (`GetNextNeededMarketCargo`), Livestock/Military origin vs. destination spotlights, failed-buy/full-hold rejection, pause/resume/skip/replay & modes, dynamic EN touch/PC bindings, save/restore tutorial state, auto-hold spill + discard, and unlimited capacity mode.
 - **Windows x64 Build (`RoadsBuildPipeline.BuildAllPlatforms`):** `Result = Succeeded`, `7.5s`, `0` compile errors. *(Not executed on a Windows host in this Linux environment.)*
 - **Android ARM64 IL2CPP Build (`com.csc317.roadsofthepharaohs`):** `Result = Succeeded`, `31.5s`, `0` compile errors (`384,909,582` reported build bytes / `35 MB` APK).
 - **Physical Device Verification (`DNY-NX9`, Android 16, `2736x1264` landscape):**

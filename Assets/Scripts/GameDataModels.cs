@@ -1128,6 +1128,39 @@ namespace RoadsOfThePharaohs
             return delivered;
         }
 
+        public CargoType? GetNextNeededMarketCargo(CityId? marketCity = null)
+        {
+            var def = ActiveMissionDef;
+            var st = ActiveMissionState;
+            if (def == null || st == null || st.Status != MissionStatus.Active) return null;
+
+            if (def.Type == MissionType.MarketProcurement)
+            {
+                if (marketCity.HasValue && marketCity.Value != def.DestinationCity) return null;
+                return st.DeliveredPrimary < def.PrimaryTargetQty ? def.PrimaryCargo : (CargoType?)null;
+            }
+
+            if (KingdomCatalog.GetCargoInfo(def.PrimaryCargo).IsMarketCommodity)
+            {
+                int remPrimary = Math.Max(0, def.PrimaryTargetQty - st.DeliveredPrimary);
+                if (remPrimary > 0 && GetTotalOwnedCount(def.PrimaryCargo) < remPrimary)
+                {
+                    return def.PrimaryCargo;
+                }
+            }
+
+            if (def.SecondaryCargo.HasValue && KingdomCatalog.GetCargoInfo(def.SecondaryCargo.Value).IsMarketCommodity)
+            {
+                int remSec = Math.Max(0, def.SecondaryTargetQty - st.DeliveredSecondary);
+                if (remSec > 0 && GetTotalOwnedCount(def.SecondaryCargo.Value) < remSec)
+                {
+                    return def.SecondaryCargo.Value;
+                }
+            }
+
+            return null;
+        }
+
         public bool MarkHarborArrived(CityId harborCity)
         {
             var def = ActiveMissionDef;

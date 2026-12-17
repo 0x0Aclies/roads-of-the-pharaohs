@@ -358,7 +358,8 @@ namespace RoadsOfThePharaohs
                 GuideUiControlId.MarketBuyPrimary => "Highlighted +1 Buy button",
                 GuideUiControlId.InventoryTransferToCart => "Highlighted -> Cart button",
                 GuideUiControlId.InventoryTransferToBoat => "Highlighted -> Boat button",
-                GuideUiControlId.StationDeliverButton => "Highlighted Deliver / Collect button",
+                GuideUiControlId.StationDeliverButton => "Highlighted Deliver / Travel button",
+                GuideUiControlId.StationCollectButton => "Highlighted Collect / Muster button",
                 GuideUiControlId.MissionBoardAccept => "Highlighted Accept Contract button",
                 _ => guide.TargetKind == GuideTargetKind.OxCart || guide.TargetKind == GuideTargetKind.NileBoat
                     ? $"{b.MoveLabel} · Brake: {b.BrakeKey}"
@@ -889,8 +890,31 @@ namespace RoadsOfThePharaohs
                     AddMarketBuyRow("Emmer Grain", CargoType.Grain, bG);
                     AddMarketBuyRow("Cedar Timber", CargoType.Timber, bT);
                     AddMarketBuyRow("Copper Ingots", CargoType.Copper, bC);
+                    if (session.ActiveMissionDef?.Type == MissionType.TimberCopperTrade &&
+                        session.GetNextNeededMarketCargo(_modalCity) == null &&
+                        _modalCity != session.ActiveMissionDef.DestinationCity)
+                    {
+                        var goMemBtn = CreateTrackedPrimaryButton("Travel to Memphis Market (Sell Cargo)", () => { _game.FastTravelToCity(CityId.Memphis); });
+                        _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = goMemBtn.GetComponent<RectTransform>();
+                    }
+                    else if (session.ActiveMissionDef?.Type == MissionType.MarketProcurement &&
+                             _modalCity != session.ActiveMissionDef.DestinationCity)
+                    {
+                        string pDest = KingdomCatalog.GetCity(session.ActiveMissionDef.DestinationCity).DisplayName;
+                        var goProcBtn = CreateTrackedPrimaryButton($"Travel to {pDest} Market (Buy Here)", () => { _game.FastTravelToCity(session.ActiveMissionDef.DestinationCity); });
+                        _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = goProcBtn.GetComponent<RectTransform>();
+                    }
+                    else if (session.ActiveMissionDef != null &&
+                             (session.ActiveMissionDef.Type == MissionType.AgriculturalSupply || session.ActiveMissionDef.Type == MissionType.UrgentDelivery) &&
+                             session.GetNextNeededMarketCargo(_modalCity) == null &&
+                             _modalCity != session.ActiveMissionDef.DestinationCity)
+                    {
+                        string wDest = KingdomCatalog.GetCity(session.ActiveMissionDef.DestinationCity).DisplayName;
+                        var goWhBtn = CreateTrackedPrimaryButton($"Travel to {wDest} (Deliver Cargo)", () => { _game.FastTravelToCity(session.ActiveMissionDef.DestinationCity); });
+                        _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = goWhBtn.GetComponent<RectTransform>();
+                    }
                     var sellBtn = CreateTrackedPrimaryButton($"Sell All Market Cargo at {cityName}", () => { _game.UiSellAllAtCity(_modalCity); RefreshModal(); });
-                    if (session.ActiveMissionDef?.Type == MissionType.TimberCopperTrade)
+                    if (session.ActiveMissionDef?.Type == MissionType.TimberCopperTrade && _modalCity == session.ActiveMissionDef.DestinationCity)
                     {
                         _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = sellBtn.GetComponent<RectTransform>();
                     }
@@ -909,8 +933,18 @@ namespace RoadsOfThePharaohs
                         _cardArt != null ? _cardArt.GetCitySprite(_modalCity) : null,
                         $"{cityName} Royal Warehouse Steward",
                         "Inspect deliveries arriving by Ox-Cart and Nile boat for active contracts.");
-                    var deliverWhBtn = CreateTrackedPrimaryButton($"Deliver Mission Supplies to {cityName}", () => { _game.UiDeliverToCity(_modalCity); RefreshModal(); });
-                    _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = deliverWhBtn.GetComponent<RectTransform>();
+                    bool whDestMatches = session.ActiveMissionDef == null || session.ActiveMissionDef.DestinationCity == _modalCity;
+                    if (whDestMatches)
+                    {
+                        var deliverWhBtn = CreateTrackedPrimaryButton($"Deliver Mission Supplies to {cityName}", () => { _game.UiDeliverToCity(_modalCity); RefreshModal(); });
+                        _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = deliverWhBtn.GetComponent<RectTransform>();
+                    }
+                    else
+                    {
+                        CityId whDest = session.ActiveMissionDef.DestinationCity;
+                        var travelWhBtn = CreateTrackedPrimaryButton($"Travel to {KingdomCatalog.GetCity(whDest).DisplayName} (Deliver)", () => { _game.FastTravelToCity(whDest); });
+                        _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = travelWhBtn.GetComponent<RectTransform>();
+                    }
                     AddSecondaryButton("Transfer Satchel -> Ox-Cart", () => { _game.UiTransferSatchelToCart(); RefreshModal(); });
                     AddSecondaryButton("Open Cargo & Holds", () => { _activeModal = ModalKind.Inventory; RefreshModal(); });
                     AddSecondaryButton("Close", CloseModal);
@@ -934,7 +968,8 @@ namespace RoadsOfThePharaohs
                         AddPrimaryButton("Accept Contract: Royal Herd to Edfu (+110d)", () => { _game.UiAcceptMission("m_livestock_edfu"); RefreshModal(); });
                     }
                     AddPrimaryButton("Load 1 Animal onto Ox-Cart", () => { _game.UiCollectSpecial(CargoType.Livestock, 1, session.CartHold); RefreshModal(); });
-                    AddPrimaryButton("Load 2 Animals onto Ox-Cart", () => { _game.UiCollectSpecial(CargoType.Livestock, 2, session.CartHold); RefreshModal(); });
+                    var load2LvBtn = CreateTrackedPrimaryButton("Load 2 Animals onto Ox-Cart", () => { _game.UiCollectSpecial(CargoType.Livestock, 2, session.CartHold); RefreshModal(); });
+                    _modalSpotlightTargets[GuideUiControlId.StationCollectButton] = load2LvBtn.GetComponent<RectTransform>();
                     AddSecondaryButton("Transfer Cargo Ox-Cart -> Nile Boat", () => { _game.UiTransferCartToBoat(); RefreshModal(); });
                     bool isLivestockDest = _modalCity == CityId.Edfu || (session.ActiveMissionDef?.DestinationCity == _modalCity && session.ActiveMissionDef.PrimaryCargo == CargoType.Livestock);
                     if (isLivestockDest)
@@ -944,7 +979,8 @@ namespace RoadsOfThePharaohs
                     }
                     else
                     {
-                        AddSecondaryButton("Travel South to Edfu Yard (Deliver)", () => { _game.FastTravelToCity(CityId.Edfu); });
+                        var trEdfuBtn = CreateTrackedSecondaryButton("Travel South to Edfu Yard (Deliver)", () => { _game.FastTravelToCity(CityId.Edfu); });
+                        _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = trEdfuBtn.GetComponent<RectTransform>();
                     }
                     AddSecondaryButton("Close", CloseModal);
                     break;
@@ -966,7 +1002,8 @@ namespace RoadsOfThePharaohs
                         AddPrimaryButton("Accept Contract: Garrison Reinforcement (+140d)", () => { _game.UiAcceptMission("m_military_memphis"); RefreshModal(); });
                     }
                     AddPrimaryButton("Muster 2 Soldiers onto Ox-Cart", () => { _game.UiCollectSpecial(CargoType.Soldiers, 2, session.CartHold); RefreshModal(); });
-                    AddPrimaryButton("Muster 4 Soldiers onto Nile Boat", () => { _game.UiCollectSpecial(CargoType.Soldiers, 4, session.BoatHold); RefreshModal(); });
+                    var muster4Btn = CreateTrackedPrimaryButton("Muster 4 Soldiers onto Nile Boat", () => { _game.UiCollectSpecial(CargoType.Soldiers, 4, session.BoatHold); RefreshModal(); });
+                    _modalSpotlightTargets[GuideUiControlId.StationCollectButton] = muster4Btn.GetComponent<RectTransform>();
                     bool isMilitaryDest = _modalCity == CityId.Memphis || (session.ActiveMissionDef?.DestinationCity == _modalCity && session.ActiveMissionDef.PrimaryCargo == CargoType.Soldiers);
                     if (isMilitaryDest)
                     {
@@ -975,7 +1012,8 @@ namespace RoadsOfThePharaohs
                     }
                     else
                     {
-                        AddSecondaryButton("Travel North to Memphis Garrison (Deploy)", () => { _game.FastTravelToCity(CityId.Memphis); });
+                        var trMemBtn = CreateTrackedSecondaryButton("Travel North to Memphis Garrison (Deploy)", () => { _game.FastTravelToCity(CityId.Memphis); });
+                        _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = trMemBtn.GetComponent<RectTransform>();
                     }
                     AddSecondaryButton("Close", CloseModal);
                     break;
@@ -1243,14 +1281,30 @@ namespace RoadsOfThePharaohs
             EgyptianUiTheme.CreateCardArtwork(row.transform, "Icon", icon,
                 EgyptianUiTheme.WarmBrownPanel, EgyptianUiTheme.GoldAccent,
                 new Vector2(0.01f, 0.08f), new Vector2(0.08f, 0.92f), Vector2.zero, Vector2.zero, preserveAspect: true);
-            EgyptianUiTheme.CreateText(row.transform, "Name", _font, $"{cargoName} ({unitPrice}d)", 17,
+            CargoType? targetCargo = _game?.Session?.GetNextNeededMarketCargo(_modalCity);
+            string labelText = $"{cargoName} ({unitPrice}d)";
+            if (targetCargo.HasValue && type == targetCargo.Value && _game?.Session?.ActiveMissionDef != null)
+            {
+                var def = _game.Session.ActiveMissionDef;
+                var st = _game.Session.ActiveMissionState;
+                if (def.Type == MissionType.MarketProcurement)
+                {
+                    labelText = $"{cargoName} ({unitPrice}d) [{st?.DeliveredPrimary ?? 0}/{def.PrimaryTargetQty}]";
+                }
+                else
+                {
+                    int req = (def.SecondaryCargo.HasValue && def.SecondaryCargo.Value == type) ? def.SecondaryTargetQty : def.PrimaryTargetQty;
+                    int cur = _game.Session.GetTotalOwnedCount(type);
+                    labelText = $"{cargoName} ({unitPrice}d) [{cur}/{req}]";
+                }
+            }
+            EgyptianUiTheme.CreateText(row.transform, "Name", _font, labelText, 17,
                 EgyptianUiTheme.ParchmentText, TextAnchor.MiddleLeft,
                 new Vector2(0.095f, 0f), new Vector2(0.46f, 1f), new Vector2(4f, 0f), Vector2.zero, FontStyle.Bold);
             var buy1Btn = EgyptianUiTheme.CreatePrimaryButton(row.transform, "Buy1", _font, $"+1 ({unitPrice}d)",
                 new Vector2(0.47f, 0.08f), new Vector2(0.72f, 0.92f), Vector2.zero, Vector2.zero, 16,
                 () => { _game.PlayUiClick(); _game.UiBuy(_modalCity, type, 1); RefreshModal(); }, _catalog);
-            var targetCargo = _game?.Session?.ActiveMissionDef?.PrimaryCargo ?? CargoType.Grain;
-            if (type == targetCargo || !_modalSpotlightTargets.ContainsKey(GuideUiControlId.MarketBuyPrimary))
+            if (targetCargo.HasValue && type == targetCargo.Value)
             {
                 _modalSpotlightTargets[GuideUiControlId.MarketBuyPrimary] = buy1Btn.GetComponent<RectTransform>();
             }

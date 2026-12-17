@@ -645,5 +645,121 @@ namespace RoadsOfThePharaohs.Tests
             Assert.That(session.GetMissionState("m_livestock_edfu").Status, Is.EqualTo(MissionStatus.Completed));
             Assert.That(session.MoneyDeben, Is.EqualTo(260 + 110));
         }
+
+        [Test]
+        public void Mission3_GetNextNeededMarketCargo_TransitionsTimberToCopperThenNull()
+        {
+            var session = new PharaohRoadSession(startingMoney: 500);
+            Assert.That(session.AcceptMission("m_trade_memphis", out _), Is.True);
+
+            // Step 1: Needs Timber first
+            Assert.That(session.GetNextNeededMarketCargo(), Is.EqualTo(CargoType.Timber));
+            Assert.That(session.TryBuyCommodityAutoHold(CityId.Abydos, CargoType.Timber, 1, out _, out _), Is.True);
+            Assert.That(session.GetNextNeededMarketCargo(), Is.EqualTo(CargoType.Timber));
+
+            // Step 2: Buying 2nd Timber advances market target immediately to Copper
+            Assert.That(session.TryBuyCommodityAutoHold(CityId.Abydos, CargoType.Timber, 1, out _, out _), Is.True);
+            Assert.That(session.GetNextNeededMarketCargo(), Is.EqualTo(CargoType.Copper));
+
+            // Step 3: Buying 2 Copper clears market buy spotlight cleanly (ready to travel/sell at Memphis)
+            Assert.That(session.TryBuyCommodityAutoHold(CityId.Abydos, CargoType.Copper, 2, out _, out _), Is.True);
+            Assert.That(session.GetNextNeededMarketCargo(), Is.Null);
+        }
+
+        [Test]
+        public void AllSixMissions_FullStepByStepGuideAndEconomyPlaythrough()
+        {
+            var session = new PharaohRoadSession();
+            var guide = new PharaohGuideEngine();
+            guide.ResetForNewJourney(GuidanceMode.Guided);
+            var bindings = InputBindingLabels.AndroidTouchDefault;
+
+            // --- Mission 1: Grain for Abydos (also completes 12-step interactive tutorial) ---
+            Assert.That(session.AcceptMission("m_agri_abydos", out _), Is.True);
+            var snap = new GuideValidationSnapshot { CurrentCity = CityId.Thebes, PlayerMovedDistance = 5f, CameraRotatedDegrees = 20f, IsMarketOpen = true };
+            Assert.That(guide.Evaluate(session, in snap, in bindings).SpotlightControl, Is.EqualTo(GuideUiControlId.MarketBuyPrimary));
+            Assert.That(session.GetNextNeededMarketCargo(CityId.Thebes), Is.EqualTo(CargoType.Grain));
+            Assert.That(session.TryBuyCommodityAutoHold(CityId.Thebes, CargoType.Grain, 3, out _, out _), Is.True);
+            Assert.That(session.GetNextNeededMarketCargo(CityId.Thebes), Is.Null);
+            snap.IsMarketOpen = false;
+            snap.IsInventoryOpen = true;
+            Assert.That(session.TransferAll(session.Satchel, session.CartHold), Is.EqualTo(3));
+            snap.IsInventoryOpen = false;
+            snap.TransportMode = TransportMode.DrivingCart;
+            snap.IsAtThebesHarbor = true;
+            Assert.That(session.TransferAll(session.CartHold, session.BoatHold), Is.EqualTo(3));
+            snap.TransportMode = TransportMode.SailingBoat;
+            snap.CurrentCity = CityId.Abydos;
+            snap.IsAtDestinationHarbor = true;
+            snap.TransportMode = TransportMode.OnFoot;
+            Assert.That(session.DeliverRelevantCargoAtCity(CityId.Abydos, out bool c1, out _), Is.EqualTo(3));
+            Assert.That(c1, Is.True);
+            guide.Evaluate(session, in snap, in bindings);
+            Assert.That(guide.TutorialCompleted, Is.True);
+
+            // --- Mission 2: Royal Herd to Edfu ---
+            Assert.That(session.AcceptMission("m_livestock_edfu", out _), Is.True);
+            snap = new GuideValidationSnapshot { CurrentCity = CityId.Thebes, IsStationDialogOpen = true };
+            Assert.That(guide.Evaluate(session, in snap, in bindings).SpotlightControl, Is.EqualTo(GuideUiControlId.StationCollectButton));
+            Assert.That(session.TryCollectSpecialAutoHold(CargoType.Livestock, 2, session.CartHold, out _, out _), Is.True);
+            Assert.That(guide.Evaluate(session, in snap, in bindings).TargetCity, Is.EqualTo(CityId.Edfu));
+            snap = new GuideValidationSnapshot { CurrentCity = CityId.Edfu, IsStationDialogOpen = true };
+            Assert.That(guide.Evaluate(session, in snap, in bindings).SpotlightControl, Is.EqualTo(GuideUiControlId.StationDeliverButton));
+            Assert.That(session.DeliverRelevantCargoAtCity(CityId.Edfu, out bool c2, out _), Is.EqualTo(2));
+            Assert.That(c2, Is.True);
+
+            // --- Mission 3: Cedar & Copper for Memphis ---
+            Assert.That(session.AcceptMission("m_trade_memphis", out _), Is.True);
+            snap = new GuideValidationSnapshot { CurrentCity = CityId.Abydos, IsMarketOpen = true };
+            Assert.That(session.GetNextNeededMarketCargo(CityId.Abydos), Is.EqualTo(CargoType.Timber));
+            Assert.That(guide.Evaluate(session, in snap, in bindings).SpotlightControl, Is.EqualTo(GuideUiControlId.MarketBuyPrimary));
+            Assert.That(session.TryBuyCommodityAutoHold(CityId.Abydos, CargoType.Timber, 2, out _, out _), Is.True);
+            Assert.That(session.GetNextNeededMarketCargo(CityId.Abydos), Is.EqualTo(CargoType.Copper));
+            Assert.That(guide.Evaluate(session, in snap, in bindings).SpotlightControl, Is.EqualTo(GuideUiControlId.MarketBuyPrimary));
+            Assert.That(session.TryBuyCommodityAutoHold(CityId.Abydos, CargoType.Copper, 2, out _, out _), Is.True);
+            Assert.That(session.GetNextNeededMarketCargo(CityId.Abydos), Is.Null);
+            Assert.That(guide.Evaluate(session, in snap, in bindings).TargetCity, Is.EqualTo(CityId.Memphis));
+            snap = new GuideValidationSnapshot { CurrentCity = CityId.Memphis, IsMarketOpen = true };
+            Assert.That(guide.Evaluate(session, in snap, in bindings).SpotlightControl, Is.EqualTo(GuideUiControlId.StationDeliverButton));
+            Assert.That(session.TrySellCommodity(CityId.Memphis, CargoType.Timber, 2, session.Satchel, out _, out _), Is.True);
+            Assert.That(session.TrySellCommodity(CityId.Memphis, CargoType.Copper, 2, session.Satchel, out _, out _), Is.True);
+            Assert.That(session.GetMissionState("m_trade_memphis").Status, Is.EqualTo(MissionStatus.Completed));
+
+            // --- Mission 4: Garrison Reinforcement ---
+            Assert.That(session.AcceptMission("m_military_memphis", out _), Is.True);
+            snap = new GuideValidationSnapshot { CurrentCity = CityId.Thebes, IsStationDialogOpen = true };
+            Assert.That(guide.Evaluate(session, in snap, in bindings).SpotlightControl, Is.EqualTo(GuideUiControlId.StationCollectButton));
+            Assert.That(session.TryCollectSpecialAutoHold(CargoType.Soldiers, 4, session.BoatHold, out _, out _), Is.True);
+            snap = new GuideValidationSnapshot { CurrentCity = CityId.Memphis, IsStationDialogOpen = true };
+            Assert.That(guide.Evaluate(session, in snap, in bindings).SpotlightControl, Is.EqualTo(GuideUiControlId.StationDeliverButton));
+            Assert.That(session.DeliverRelevantCargoAtCity(CityId.Memphis, out bool c4, out _), Is.EqualTo(4));
+            Assert.That(c4, Is.True);
+
+            // --- Mission 5: Urgent Flood Relief ---
+            Assert.That(session.AcceptMission("m_urgent_abydos", out _), Is.True);
+            snap = new GuideValidationSnapshot { CurrentCity = CityId.Edfu, IsMarketOpen = true };
+            Assert.That(session.GetNextNeededMarketCargo(CityId.Edfu), Is.EqualTo(CargoType.Grain));
+            Assert.That(guide.Evaluate(session, in snap, in bindings).SpotlightControl, Is.EqualTo(GuideUiControlId.MarketBuyPrimary));
+            Assert.That(session.TryBuyCommodityAutoHold(CityId.Edfu, CargoType.Grain, 3, out _, out _), Is.True);
+            snap = new GuideValidationSnapshot { CurrentCity = CityId.Abydos, IsWarehouseOpen = true };
+            Assert.That(guide.Evaluate(session, in snap, in bindings).SpotlightControl, Is.EqualTo(GuideUiControlId.StationDeliverButton));
+            Assert.That(session.DeliverRelevantCargoAtCity(CityId.Abydos, out bool c5, out _), Is.EqualTo(3));
+            Assert.That(c5, Is.True);
+
+            // --- Mission 6: Southern Copper Procurement ---
+            Assert.That(session.AcceptMission("m_procure_edfu", out _), Is.True);
+            // Opening Thebes market must NOT spotlight Copper there; Edfu market MUST spotlight Copper
+            Assert.That(session.GetNextNeededMarketCargo(CityId.Thebes), Is.Null);
+            Assert.That(session.GetNextNeededMarketCargo(CityId.Edfu), Is.EqualTo(CargoType.Copper));
+            snap = new GuideValidationSnapshot { CurrentCity = CityId.Edfu, IsMarketOpen = true };
+            Assert.That(guide.Evaluate(session, in snap, in bindings).SpotlightControl, Is.EqualTo(GuideUiControlId.MarketBuyPrimary));
+            Assert.That(session.TryBuyCommodityAutoHold(CityId.Edfu, CargoType.Copper, 3, out _, out _), Is.True);
+            Assert.That(session.GetMissionState("m_procure_edfu").Status, Is.EqualTo(MissionStatus.Completed));
+
+            // All 6 contracts finished
+            Assert.That(session.CompletedMissionCount, Is.EqualTo(6));
+            var allDone = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(allDone.StageTitle, Does.Contain("TRIUMPH"));
+        }
     }
 }
