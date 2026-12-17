@@ -1,0 +1,11 @@
+Roads of the Pharaohs — CSC-317 Curated CC0 Audio Attribution
+All 14 audio files in Assets/Resources/Audio/ are Creative Commons Zero (CC0 1.0 Public Domain):
+
+1. Egyptian Meditation Music (ThemeNormalCivilization.ogg) — https://opengameart.org/content/egyptian-meditation-music (CC0)
+2. Windy Ambient Noise (DesertWind.ogg) — https://opengameart.org/content/windy-ambient-noise (CC0)
+3. Sea and River Wave Sounds (NileFlow.ogg) — https://opengameart.org/content/sea-and-river-wave-sounds (CC0)
+4. Crowd Ambience (CrowdMurmur.ogg) — https://opengameart.org/content/crowd-shoutingspeaking-ambience (CC0)
+5. Fantozzi's Footsteps (FootstepSand1.ogg, FootstepSand2.ogg) — https://opengameart.org/content/fantozzis-footsteps-grasssand-stone (CC0)
+6. Kenney 50 RPG Sound Effects (CoinsTrade.ogg, CargoLoad.ogg, CartCreak.ogg) — https://opengameart.org/content/50-rpg-sound-effects (CC0)
+7. Kenney Interface Sounds (ButtonSelect.ogg, ConfirmOrder.ogg, MissionComplete.ogg) — https://opengameart.org/content/interface-sounds (CC0)
+8. 100 CC0 SFX v2 (OarStroke.ogg, BoatWater.ogg) — https://opengameart.org/content/100-cc0-sfx-2 (CC0)
