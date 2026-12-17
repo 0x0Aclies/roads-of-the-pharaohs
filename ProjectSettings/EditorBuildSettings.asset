@@ -4,4 +4,8 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/RoadsOfThePharaohs.unity
+    guid: eddea2f47fbd5505db78fc1fbffa8baa
+  m_configObjects: {}
