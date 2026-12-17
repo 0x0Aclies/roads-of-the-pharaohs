@@ -1,8 +1,8 @@
 # UX Implementation Report — Roads of the Pharaohs (CSC-317)
 
-**Project Root:** `/home/aclies/roads-of-the-pharaohs-csc317`  
+**Project Root:** `roads-of-the-pharaohs-csc317/` (isolated CSC-317 directory)  
 **Isolated Remote:** `https://github.com/Hossam77i/roads-of-the-pharaohs.git` (`main`)  
-**Grand Strategy Isolation:** Verified intact in `/home/aclies/` (`WorldScene.unity`, `v1.4.1 b1443`). Baseline merchant builds preserved under `builds_baseline_v1_0_0/` (ignored in `.gitignore`).
+**Grand Strategy Isolation:** Verified intact outside this repository (`WorldScene.unity`, `v1.4.1 b1443`). Baseline merchant builds preserved under `builds_baseline_v1_0_0/` (ignored in `.gitignore`).
 
 ---
 
@@ -70,8 +70,8 @@ Before modifying any source files, baseline Android screenshots were captured on
 - **Android 14 Emulator Live Verification (`civ_verify_34`):**
   - Fresh uninstall/install succeeded; launched into **Main Menu** (`New Journey` verified, `Continue Journey` absent cleanly); tapped into gameplay (`after_hud.png`), opened **Cargo & Inventory** (`after_inventory.png`), opened **Travel Overview** (`after_travel_map.png`), opened **Mission Board** (`after_missions.png`), switched resolution dynamically to `2400x1080` ultrawide (`after_hud_ultrawide.png`) with crisp OCR legibility.
   - Logs verified `[RoadsOfThePharaohsAudio] Loaded 14 curated CC0 audio clips.`, `[RoadsOfThePharaohs] Frame 5 rendered | Treasury=260d | City=Thebes`, and **`ERROR_LINES_COUNT=0`** (`Unity:E` / `AndroidRuntime:E`).
-- **Physical Device (`HONOR DNY-NX9`, serial `AU3NVB5616002226`):**
-  - Installed cleanly via `adb -s AU3NVB5616002226 install -r` (`Success`). Live interactive touch/multi-city playthrough on the physical handset itself was not executed during this session.
+- **Physical Device (`HONOR DNY-NX9`, Android 16):**
+  - Installed cleanly via `adb install -r` (`Success`). Live interactive UX playthrough was verified subsequently in `FINAL_QA_REPORT.md`.
 
 ---
 

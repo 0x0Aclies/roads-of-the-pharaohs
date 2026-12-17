@@ -203,5 +203,84 @@ namespace RoadsOfThePharaohs.Tests
             Assert.That(session.TryTransferItem(session.Satchel, session.CartHold, CargoType.Grain, 5), Is.False);
             Assert.That(session.TryTransferItem(session.Satchel, session.Satchel, CargoType.Grain, 1), Is.False);
         }
+
+        [Test]
+        public void EdgeCases_InsufficientFundsFullCapacityAndInvalidTransfers()
+        {
+            var session = new PharaohRoadSession(startingMoney: 20);
+
+            // Insufficient funds rejected without partial deduction or cargo creation
+            Assert.That(session.TryBuyCommodity(CityId.Thebes, CargoType.Copper, 1, session.Satchel, out string errFunds), Is.False);
+            Assert.That(errFunds, Does.Contain("Need 30 Deben"));
+            Assert.That(session.MoneyDeben, Is.EqualTo(20));
+            Assert.That(session.Satchel.UsedCapacityUnits, Is.EqualTo(0));
+
+            // Negative/zero quantities rejected safely
+            Assert.That(session.TryBuyCommodity(CityId.Thebes, CargoType.Grain, 0, session.Satchel, out _), Is.False);
+            Assert.That(session.TryBuyCommodity(CityId.Thebes, CargoType.Grain, -2, session.Satchel, out _), Is.False);
+            Assert.That(session.TryCollectSpecialUnit(CargoType.Livestock, -1, session.CartHold, out _), Is.False);
+
+            // Fill Satchel cleanly to exact capacity (16 units = 16 Grain)
+            var richSession = new PharaohRoadSession(startingMoney: 500);
+            Assert.That(richSession.TryBuyCommodity(CityId.Edfu, CargoType.Grain, 16, richSession.Satchel, out _), Is.True);
+            Assert.That(richSession.Satchel.RemainingCapacityUnits, Is.EqualTo(0));
+
+            // Full hold rejects further purchases and transfers without losing existing items
+            Assert.That(richSession.TryBuyCommodity(CityId.Edfu, CargoType.Grain, 1, richSession.Satchel, out string errFull), Is.False);
+            Assert.That(errFull, Does.Contain("capacity"));
+            Assert.That(richSession.Satchel.GetQuantity(CargoType.Grain), Is.EqualTo(16));
+            Assert.That(richSession.TryTransferItem(richSession.Satchel, null, CargoType.Grain, 1), Is.False);
+            Assert.That(richSession.TryTransferItem(richSession.Satchel, richSession.CartHold, CargoType.Grain, 0), Is.False);
+
+            // Partial TransferAll stops cleanly at Cart capacity (24 units) while leaving excess in Boat (36 units)
+            Assert.That(richSession.TryCollectSpecialUnit(CargoType.Soldiers, 15, richSession.BoatHold, out _), Is.True); // 30 cap units
+            int moved = richSession.TransferAll(richSession.BoatHold, richSession.CartHold);
+            Assert.That(moved, Is.EqualTo(12)); // 12 * 2 = 24 cap max on Cart
+            Assert.That(richSession.CartHold.UsedCapacityUnits, Is.EqualTo(24));
+            Assert.That(richSession.BoatHold.GetQuantity(CargoType.Soldiers), Is.EqualTo(3));
+        }
+
+        [Test]
+        public void EdgeCases_HarborReentryWrongCityAndCompletedObjectiveReplay()
+        {
+            var session = new PharaohRoadSession();
+            Assert.That(session.TryBuyCommodity(CityId.Thebes, CargoType.Grain, 3, session.BoatHold, out _), Is.True);
+
+            // Leaving and re-entering harbor zone
+            var abydos = KingdomCatalog.GetCity(CityId.Abydos);
+            Assert.That(HarborZoneMath.IsApproachingHarborZone(abydos.HarborCenterX, abydos.HarborCenterZ - 30f, abydos.HarborCenterX, abydos.HarborCenterZ), Is.True);
+            Assert.That(HarborZoneMath.IsInsideHarborZone(abydos.HarborCenterX, abydos.HarborCenterZ, abydos.HarborCenterX, abydos.HarborCenterZ), Is.True);
+            Assert.That(HarborZoneMath.IsInsideHarborZone(abydos.HarborCenterX, abydos.HarborCenterZ - 28f, abydos.HarborCenterX, abydos.HarborCenterZ), Is.False);
+            Assert.That(HarborZoneMath.IsInsideHarborZone(abydos.HarborCenterX - 6f, abydos.HarborCenterZ + 10f, abydos.HarborCenterX, abydos.HarborCenterZ), Is.True);
+
+            // Harbor arrival triggers exact-once per mission
+            Assert.That(session.MarkHarborArrived(CityId.Abydos), Is.True);
+            Assert.That(session.MarkHarborArrived(CityId.Abydos), Is.False);
+
+            // Attempting delivery at wrong city transfers 0 cargo and preserves holds
+            Assert.That(session.DeliverRelevantCargoAtCity(CityId.Thebes, out bool compWrong, out _), Is.EqualTo(0));
+            Assert.That(compWrong, Is.False);
+            Assert.That(session.BoatHold.GetQuantity(CargoType.Grain), Is.EqualTo(3));
+
+            // Completing at Abydos credits +90d exact-once and survives save/restore
+            Assert.That(session.DeliverRelevantCargoAtCity(CityId.Abydos, out bool compOk, out _), Is.EqualTo(3));
+            Assert.That(compOk, Is.True);
+            int expectedMoney = 260 - (3 * 12) + 90;
+            Assert.That(session.MoneyDeben, Is.EqualTo(expectedMoney));
+
+            // Extra Grain bought later cannot trigger replay reward on completed contract
+            Assert.That(session.TryBuyCommodity(CityId.Abydos, CargoType.Grain, 3, session.Satchel, out _), Is.True);
+            Assert.That(session.DeliverRelevantCargoAtCity(CityId.Abydos, out bool replayComp, out _), Is.EqualTo(0));
+            Assert.That(replayComp, Is.False);
+
+            var snap = session.ExportSnapshot();
+            var reloaded = new PharaohRoadSession();
+            Assert.That(reloaded.RestoreFromSnapshot(snap), Is.True);
+            Assert.That(reloaded.GetMissionState("m_agri_abydos").Status, Is.EqualTo(MissionStatus.Completed));
+            Assert.That(reloaded.AcceptMission("m_agri_abydos", out _), Is.False);
+            Assert.That(reloaded.DeliverRelevantCargoAtCity(CityId.Abydos, out bool postReloadReplay, out _), Is.EqualTo(0));
+            Assert.That(postReloadReplay, Is.False);
+            Assert.That(reloaded.MoneyDeben, Is.EqualTo(expectedMoney - (3 * 15)));
+        }
     }
 }

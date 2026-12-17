@@ -93,14 +93,28 @@ namespace RoadsOfThePharaohs.Editor
         {
             Directory.CreateDirectory(Path.GetDirectoryName(AndroidOutput));
 
-            EditorPrefs.SetString("AndroidSdkRoot", "/home/aclies/Android/Sdk");
-            EditorPrefs.SetString("AndroidNdkRootR23B", "/home/aclies/Android/Sdk/ndk/23.1.7779620");
-            EditorPrefs.SetString("AndroidNdkRoot", "/home/aclies/Android/Sdk/ndk/23.1.7779620");
-            EditorPrefs.SetString("Jdk11Path", "/opt/Unity/Editor/2022.3.40f1/Editor/Data/PlaybackEngines/AndroidPlayer/OpenJDK");
-            EditorPrefs.SetString("JdkPath", "/opt/Unity/Editor/2022.3.40f1/Editor/Data/PlaybackEngines/AndroidPlayer/OpenJDK");
-            EditorPrefs.SetBool("JdkUseEmbedded", true);
-            EditorPrefs.SetBool("SdkUseEmbedded", false);
-            EditorPrefs.SetBool("NdkUseEmbedded", false);
+            string sdkRoot = Environment.GetEnvironmentVariable("ANDROID_SDK_ROOT");
+            if (!string.IsNullOrEmpty(sdkRoot))
+            {
+                EditorPrefs.SetString("AndroidSdkRoot", sdkRoot);
+                EditorPrefs.SetBool("SdkUseEmbedded", false);
+            }
+
+            string ndkRoot = Environment.GetEnvironmentVariable("ANDROID_NDK_ROOT");
+            if (!string.IsNullOrEmpty(ndkRoot))
+            {
+                EditorPrefs.SetString("AndroidNdkRootR23B", ndkRoot);
+                EditorPrefs.SetString("AndroidNdkRoot", ndkRoot);
+                EditorPrefs.SetBool("NdkUseEmbedded", false);
+            }
+
+            string jdkRoot = Environment.GetEnvironmentVariable("UNITY_JDK_PATH");
+            if (!string.IsNullOrEmpty(jdkRoot))
+            {
+                EditorPrefs.SetString("Jdk11Path", jdkRoot);
+                EditorPrefs.SetString("JdkPath", jdkRoot);
+                EditorPrefs.SetBool("JdkUseEmbedded", true);
+            }
 
             EditorUserBuildSettings.selectedBuildTargetGroup = BuildTargetGroup.Android;
             EditorUserBuildSettings.buildAppBundle = false;

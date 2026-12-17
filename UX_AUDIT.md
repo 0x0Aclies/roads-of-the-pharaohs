@@ -1,8 +1,8 @@
 # UX Audit — Roads of the Pharaohs (CSC-317 Baseline v1.0.0)
 
-**Project Root:** `/home/aclies/roads-of-the-pharaohs-csc317`  
+**Project Root:** `roads-of-the-pharaohs-csc317/` (isolated CSC-317 directory)  
 **Isolated Remote:** `https://github.com/Hossam77i/roads-of-the-pharaohs.git` (`main`, baseline commit `b5c2777113fc374fd4061411d0b59dcbab0c3360`)  
-**Grand Strategy Status:** Untouched and strictly isolated in `/home/aclies/` (`WorldScene.unity`, `v1.4.1 b1443`).  
+**Grand Strategy Status:** Untouched and strictly isolated outside this repository (`WorldScene.unity`, `v1.4.1 b1443`).  
 **Baseline Captures:** `docs/screenshots/before_hud.png` and `docs/screenshots/before_missions.png` (captured live on Android 14 emulator `civ_verify_34` at `1920x1080`).
 
 ---

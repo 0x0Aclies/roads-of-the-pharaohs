@@ -2,7 +2,7 @@
 
 A standalone, self-contained 3D Bronze Age Egyptian transport and mission game developed for **CSC-317** using **Unity 2022.3.40f1 LTS (URP)**, separated cleanly from the preserved Civilization: Antiquity grand-strategy repository.
 
-> **Project Directory Note:** `/home` on this workstation is root-owned (`755`), so the isolated project was placed at `/home/aclies/roads-of-the-pharaohs-csc317/` alongside `/home/aclies/`. The original grand-strategy files in `/home/aclies` were left untouched.
+> **Project Isolation Note:** This CSC-317 repository is isolated in its own directory (`roads-of-the-pharaohs-csc317/`) and separate Git remote. The original Civilization grand-strategy files remain untouched outside this repository.
 
 ---
 
@@ -67,4 +67,4 @@ Every cargo category renders distinct 3D visuals aboard the cart and boat matchi
 ## Verification Summary (Isolated Build)
 - **Standalone Unit Tests (`Tests/RoadsTests.csproj`):** `8 passed, 0 failed, 0 skipped` (all 6 contracts, exact-once rewards, urgent timer/retry, capacity bounds, harbor math, `GetActiveObjectiveStep`, `NavigationMath`, save/restore snapshots, and item transfers).
 - **Windows x64 Build (`RoadsOfThePharaohs.exe`):** Built with `0` errors (`PE32+ x86-64 Windows GUI`); not executed on a Windows host.
-- **Android ARM64 Build (`RoadsOfThePharaohs.apk`, `com.csc317.roadsofthepharaohs`):** Built with `0` errors (`34 MB` APK); verified live across Main Menu, HUD, Cargo & Inventory, Travel Overview, Mission Board, and `2400x1080` ultrawide layout on Android 14 emulator (`civ_verify_34`, `0` Unity/AndroidRuntime error lines), and installed onto HONOR `DNY-NX9` (`AU3NVB5616002226`).
+- **Android ARM64 Build (`RoadsOfThePharaohs.apk`, `com.csc317.roadsofthepharaohs`):** Built with `0` errors (`34 MB` APK); verified live across Main Menu, HUD, Cargo & Inventory, Travel Overview, Mission Board, and `2400x1080` ultrawide layout on Android 14 emulator (`civ_verify_34`, `0` Unity/AndroidRuntime error lines), and verified interactively on HONOR `DNY-NX9` (Android 16).
