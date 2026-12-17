@@ -64,7 +64,7 @@ namespace RoadsOfThePharaohs
         }
 
         public bool CanInteract(PlayerCharacterController player, TransportMode activeMode) => activeMode == TransportMode.OnFoot;
-        public string GetPrompt(PlayerCharacterController player, TransportMode activeMode) => "[E] Board Nile Cargo Boat";
+        public string GetPrompt(PlayerCharacterController player, TransportMode activeMode) => "Board Nile Boat";
         public void Interact() => OnBoardRequested?.Invoke();
 
         public bool TryGetDockedCity(out CityId dockedCity)

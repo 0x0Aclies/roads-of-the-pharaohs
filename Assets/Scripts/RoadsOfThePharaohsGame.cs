@@ -3,12 +3,14 @@ using UnityEngine;
 namespace RoadsOfThePharaohs
 {
     /// <summary>
-    /// Top-level scene bootstrap and coordinator for Roads of the Pharaohs (CSC-317).
-    /// Connects player movement, vehicles, 4 city harbors, mission progression, cargo visuals, audio, and HUD.
+    /// Top-level scene coordinator for Roads of the Pharaohs (CSC-317).
+    /// Connects pure-C# session/navigation state, vehicle seating, 4-city harbors,
+    /// Egyptian UX/HUD, persisted settings & journey save, and curated CC0 audio.
     /// </summary>
     public sealed class RoadsOfThePharaohsGame : MonoBehaviour
     {
         public PharaohRoadSession Session { get; private set; }
+        public GameSettingsData Settings { get; private set; }
         public TransportMode ActiveMode { get; private set; } = TransportMode.OnFoot;
         public GameHudController Hud => _hud;
         public bool IsAudioMuted => _audio != null && _audio.IsMuted;
@@ -19,12 +21,33 @@ namespace RoadsOfThePharaohs
         private GameHudController _hud;
         private PharaohAudioManager _audio;
         private int _framesRendered;
+        private bool _shownCartHint;
+        private bool _shownBoatHint;
 
         public void ToggleAudioMute() => _audio?.ToggleMute();
         public void PlayUiClick() => _audio?.PlayUiClick();
 
+        public void SetShowcaseMode(bool enabled)
+        {
+            if (_camCtrl != null) _camCtrl.ShowcaseOrbitMode = enabled;
+        }
+
+        public void ApplySettings()
+        {
+            if (Settings == null) return;
+            Settings.ApplyQuality();
+            _audio?.ApplySettings(Settings);
+            if (_camCtrl != null)
+            {
+                _camCtrl.Sensitivity = Settings.CameraSensitivity;
+                _camCtrl.InvertY = Settings.InvertCameraY;
+            }
+            _hud?.ApplySettings(Settings);
+        }
+
         private void Start()
         {
+            Settings = GameSettingsData.Load();
             Session = new PharaohRoadSession();
             _input = gameObject.AddComponent<PlayerInputHandler>();
 
@@ -63,20 +86,20 @@ namespace RoadsOfThePharaohs
                 {
                     if (ActiveMode == TransportMode.SailingBoat)
                     {
-                        _hud?.ShowToast($"Approaching {KingdomCatalog.GetCity(city).DisplayName} Harbor — steer into the glowing zone!", 3.6f);
+                        _hud?.ShowToast($"Approaching {KingdomCatalog.GetCity(city).DisplayName} Dock — steer into the glowing harbor!", ToastKind.Info, 3.6f);
                     }
                 };
                 kv.Value.OnBoatEntered += HandleHarborEntered;
             }
 
-            _hud = gameObject.AddComponent<GameHudController>();
-            _hud.Initialize(this, _input);
-
             _audio = gameObject.AddComponent<PharaohAudioManager>();
             _audio.Initialize();
 
+            _hud = gameObject.AddComponent<GameHudController>();
+            _hud.Initialize(this, _input);
+
+            ApplySettings();
             SyncAllCargoVisuals();
-            _hud.ShowToast("Welcome to Thebes! Check the Mission Board or load Grain for Abydos.", 4.5f);
         }
 
         private void Update()
@@ -91,18 +114,26 @@ namespace RoadsOfThePharaohs
 
             if (_input.PausePressed)
             {
-                if (_hud.IsModalOpen) _hud.CloseModal();
-                else _hud.TogglePauseModal();
+                _hud.HandleEscapeOrPause();
+            }
+            else if (_input.InventoryPressed && !_hud.IsInMainMenu)
+            {
+                _hud.ToggleInventoryModal();
+            }
+            else if (_input.MapPressed)
+            {
+                _hud.ToggleTravelMapModal();
             }
 
             if (!_hud.IsModalOpen)
             {
                 _camCtrl.AddLookInput(_input.LookDelta);
-            }
-
-            if (Session.TickMissionTimer(UnityEngine.Time.deltaTime))
-            {
-                _hud.ShowToast($"Time expired for '{Session.ActiveMissionDef?.Title}'! Retry at any Mission Board.", 4.5f);
+                if (Session.TickMissionTimer(UnityEngine.Time.deltaTime))
+                {
+                    _audio?.PlayWarning();
+                    TriggerLightHaptic();
+                    _hud.ShowToast($"Time expired for '{Session.ActiveMissionDef?.Title}'! Retry at any Mission Board.", ToastKind.Warning, 4.5f);
+                }
             }
 
             Transform trackedTf = ActiveMode == TransportMode.DrivingCart
@@ -113,11 +144,11 @@ namespace RoadsOfThePharaohs
             switch (ActiveMode)
             {
                 case TransportMode.OnFoot:
-                    _world.Player.StepOnFoot(_input.MoveAxis, _input.RunHeld);
-                    _world.Player.RefreshNearestInteractable(ActiveMode);
-
                     if (!_hud.IsModalOpen)
                     {
+                        _world.Player.StepOnFoot(_input.MoveAxis, _input.RunHeld);
+                        _world.Player.RefreshNearestInteractable(ActiveMode);
+
                         if (_input.InteractPressed && _world.Player.NearestInteractable != null)
                         {
                             _world.Player.NearestInteractable.Interact();
@@ -127,23 +158,37 @@ namespace RoadsOfThePharaohs
                             TryQuickBoardNearestVehicle();
                         }
                     }
+                    else
+                    {
+                        _world.Player.StepOnFoot(Vector2.zero, false);
+                    }
                     _world.Boat.StepBoat(0f, 0f, false);
                     break;
 
                 case TransportMode.DrivingCart:
-                    _world.Cart.StepVehicle(_input.MoveAxis.y, _input.MoveAxis.x, _input.BrakeHeld);
-                    if (!_hud.IsModalOpen && (_input.InteractPressed || _input.VehicleTogglePressed))
+                    if (!_hud.IsModalOpen)
                     {
-                        ExitCart();
+                        _world.Cart.StepVehicle(_input.MoveAxis.y, _input.MoveAxis.x, _input.BrakeHeld);
+                        if (_input.InteractPressed || _input.VehicleTogglePressed)
+                        {
+                            ExitCart();
+                        }
                     }
                     _world.Boat.StepBoat(0f, 0f, false);
                     break;
 
                 case TransportMode.SailingBoat:
-                    _world.Boat.StepBoat(_input.MoveAxis.y, _input.MoveAxis.x, _input.BrakeHeld);
-                    if (!_hud.IsModalOpen && (_input.InteractPressed || _input.VehicleTogglePressed))
+                    if (!_hud.IsModalOpen)
                     {
-                        ExitBoat();
+                        _world.Boat.StepBoat(_input.MoveAxis.y, _input.MoveAxis.x, _input.BrakeHeld);
+                        if (_input.InteractPressed || _input.VehicleTogglePressed)
+                        {
+                            ExitBoat();
+                        }
+                    }
+                    else
+                    {
+                        _world.Boat.StepBoat(0f, 0f, false);
                     }
                     break;
             }
@@ -152,10 +197,98 @@ namespace RoadsOfThePharaohs
             float moveSpeed = Vector3.Distance(posBefore, trackedTf.position) / dtSafe;
             _audio?.UpdateMovementAndAmbience(trackedTf.position, ActiveMode, moveSpeed, _input.RunHeld);
 
-            UpdateObjectiveBeacon();
-
             CityId currentCity = GetCurrentCity();
-            _hud.RefreshHud(Session, currentCity, ActiveMode, GetContextPrompt(), GetDistanceHint());
+            ObjectiveStepInfo step = Session.GetActiveObjectiveStep(currentCity);
+            Vector3 objTargetPos = GetObjectiveTargetPos(step);
+            UpdateObjectiveBeacon(step, objTargetPos);
+
+            string objBadge = step.HasActiveMission
+                ? $"{KingdomCatalog.GetCity(step.TargetCity).DisplayName.ToUpperInvariant()} {GetShortStationTag((StationKind)step.TargetStation)}"
+                : "MISSION BOARD";
+            _hud.Navigation?.UpdateNavigation(
+                Camera.main,
+                trackedTf.position,
+                _camCtrl.YawDegrees,
+                objTargetPos,
+                objBadge,
+                step.HasActiveMission && !step.IsFailed,
+                _world.Stations,
+                ActiveMode,
+                _world.HarborZones);
+
+            _hud.RefreshHud(Session, currentCity, ActiveMode, BuildInteractionContext());
+        }
+
+        public void StartNewJourney()
+        {
+            RestartWorld(silent: true);
+            _hud.CloseModal();
+            _hud.ShowToast("Welcome to Thebes! Check the Mission Tracker or talk to the Merchant.", ToastKind.Info, 4.5f);
+        }
+
+        public void ContinueSavedJourney()
+        {
+            if (!JourneyPersistence.TryLoadJourney(out SessionSnapshot snap))
+            {
+                StartNewJourney();
+                return;
+            }
+
+            if (ActiveMode == TransportMode.DrivingCart) ExitCart();
+            if (ActiveMode == TransportMode.SailingBoat)
+            {
+                ActiveMode = TransportMode.OnFoot;
+                _world.Boat.SetOccupied(false);
+                _world.Player.DismountSafely(_world.Boat.GetDockDismountCandidates(), 0f);
+            }
+
+            Session.RestoreFromSnapshot(snap);
+
+            Vector3 safePlayerPos = new Vector3(snap.PlayerX, snap.PlayerY, snap.PlayerZ);
+            if (NileWorldBuilder.IsDeepWater(safePlayerPos.x, safePlayerPos.z))
+            {
+                safePlayerPos = NileWorldBuilder.PlayerSpawnPos;
+            }
+
+            var pCc = _world.Player.GetComponent<CharacterController>();
+            if (pCc != null) pCc.enabled = false;
+            _world.Player.transform.position = safePlayerPos;
+            _world.Player.transform.rotation = Quaternion.Euler(0f, snap.PlayerYaw, 0f);
+            if (pCc != null) pCc.enabled = true;
+
+            var cCc = _world.Cart.GetComponent<CharacterController>();
+            if (cCc != null) cCc.enabled = false;
+            _world.Cart.transform.position = new Vector3(snap.CartX, snap.CartY, snap.CartZ);
+            _world.Cart.transform.rotation = Quaternion.Euler(0f, snap.CartYaw, 0f);
+            if (cCc != null) cCc.enabled = true;
+
+            _world.Boat.transform.position = new Vector3(snap.BoatX, snap.BoatY, snap.BoatZ);
+            _world.Boat.transform.rotation = Quaternion.Euler(0f, snap.BoatYaw, 0f);
+
+            foreach (var kv in _world.HarborZones) kv.Value.ResetZone();
+            SyncAllCargoVisuals();
+            _camCtrl.SetTarget(_world.Player.transform, TransportMode.OnFoot);
+            _hud.CloseModal();
+            _hud.ForceHudRefresh();
+            _hud.ShowToast($"Journey Resumed · {Session.MoneyDeben} Deben · {Session.CompletedMissionCount}/6 Contracts", ToastKind.Success, 4.0f);
+        }
+
+        public void SaveCurrentJourney()
+        {
+            if (ActiveMode == TransportMode.DrivingCart) ExitCart();
+            else if (ActiveMode == TransportMode.SailingBoat)
+            {
+                ActiveMode = TransportMode.OnFoot;
+                _world.Boat.SetOccupied(false);
+                _world.Player.DismountSafely(_world.Boat.GetDockDismountCandidates(), _world.Boat.transform.eulerAngles.y);
+                _camCtrl.SetTarget(_world.Player.transform, TransportMode.OnFoot);
+            }
+
+            JourneyPersistence.SaveJourney(
+                Session,
+                _world.Player.transform.position, _world.Player.transform.eulerAngles.y,
+                _world.Cart.transform.position, _world.Cart.transform.eulerAngles.y,
+                _world.Boat.transform.position, _world.Boat.transform.eulerAngles.y);
         }
 
         public CityId GetCurrentCity()
@@ -173,21 +306,36 @@ namespace RoadsOfThePharaohs
             if (ActiveMode != TransportMode.OnFoot) return;
 
             ActiveMode = TransportMode.DrivingCart;
+            _input.ClearTouchHolds();
             _world.Player.MountToSeat(_world.Cart.DriverSeat, transform);
             _world.Cart.SetOccupied(true);
             _camCtrl.SetTarget(_world.Cart.transform, TransportMode.DrivingCart);
-            _audio?.PlayUiClick();
-            _hud.ShowToast("Driving Ox-Cart. Follow the King's Road or drive east to a Nile Pier.");
+            _audio?.PlayMountVehicle();
+            TriggerLightHaptic();
+
+            if (!_shownCartHint)
+            {
+                _shownCartHint = true;
+                string hint = _input.TouchControlsEnabled
+                    ? "Ox-Cart Mounted: Use Left/Right pedals + GO/SAIL. Follow the West-Bank King's Road."
+                    : "Ox-Cart Mounted: W/S Drive, A/D Steer, Space Brake, E/F Dismount.";
+                _hud.ShowToast(hint, ToastKind.Info, 4.5f);
+            }
+            else
+            {
+                _hud.ShowToast("Driving Ox-Cart.", ToastKind.Info, 2.2f);
+            }
         }
 
         public void ExitCart()
         {
             if (ActiveMode != TransportMode.DrivingCart) return;
             ActiveMode = TransportMode.OnFoot;
+            _input.ClearTouchHolds();
             _world.Cart.SetOccupied(false);
             _world.Player.DismountSafely(_world.Cart.GetDismountCandidates(), _world.Cart.transform.eulerAngles.y);
             _camCtrl.SetTarget(_world.Player.transform, TransportMode.OnFoot);
-            _audio?.PlayUiClick();
+            _audio?.PlayMountVehicle();
         }
 
         public void EnterBoat()
@@ -200,16 +348,31 @@ namespace RoadsOfThePharaohs
                             Vector3.Distance(_world.Player.transform.position, _world.Boat.transform.position) <= 8.5f;
             if (!nearDock)
             {
-                _hud.ShowToast("Walk onto a city wooden pier near the Nile Boat to board.");
+                _audio?.PlayWarning();
+                _hud.ShowToast("Walk onto a city wooden pier beside the Nile Boat to board.", ToastKind.Warning);
                 return;
             }
 
             ActiveMode = TransportMode.SailingBoat;
+            _input.ClearTouchHolds();
             _world.Player.MountToSeat(_world.Boat.CaptainSeat, transform);
             _world.Boat.SetOccupied(true);
             _camCtrl.SetTarget(_world.Boat.transform, TransportMode.SailingBoat);
-            _audio?.PlayUiClick();
-            _hud.ShowToast("Sailing the Nile! Follow the buoys to Edfu, Thebes, Abydos, or Memphis.");
+            _audio?.PlayMountVehicle();
+            TriggerLightHaptic();
+
+            if (!_shownBoatHint)
+            {
+                _shownBoatHint = true;
+                string hint = _input.TouchControlsEnabled
+                    ? "Nile Boat Boarded: Use pedals to sail north/south between glowing harbors."
+                    : "Nile Boat Boarded: W/S Sail, A/D Rudder, Space Brake, E/F Disembark at Harbor.";
+                _hud.ShowToast(hint, ToastKind.Info, 4.5f);
+            }
+            else
+            {
+                _hud.ShowToast("Sailing the Nile.", ToastKind.Info, 2.2f);
+            }
         }
 
         public void ExitBoat()
@@ -217,27 +380,30 @@ namespace RoadsOfThePharaohs
             if (ActiveMode != TransportMode.SailingBoat) return;
             if (!_world.Boat.TryGetDockedCity(out CityId dockedCity))
             {
-                _hud.ShowToast("Steer into any glowing city harbor zone before disembarking!");
+                _audio?.PlayWarning();
+                _hud.ShowToast("Steer into any glowing harbor zone before disembarking!", ToastKind.Warning);
                 return;
             }
 
             ActiveMode = TransportMode.OnFoot;
+            _input.ClearTouchHolds();
             _world.Boat.SetOccupied(false);
             _world.Player.DismountSafely(_world.Boat.GetDockDismountCandidates(), _world.Boat.transform.eulerAngles.y);
             _camCtrl.SetTarget(_world.Player.transform, TransportMode.OnFoot);
-            _audio?.PlayUiClick();
-            _hud.ShowToast($"Disembarked at {KingdomCatalog.GetCity(dockedCity).DisplayName} Pier.");
+            _audio?.PlayMountVehicle();
+            _hud.ShowToast($"Disembarked at {KingdomCatalog.GetCity(dockedCity).DisplayName} Pier.", ToastKind.Info, 3.0f);
         }
 
         public void UiAcceptMission(string missionId)
         {
             if (Session.AcceptMission(missionId, out string msg))
             {
-                _hud.ShowToast(msg, 3.8f);
+                _hud.ShowToast(msg, ToastKind.Success, 3.8f);
             }
             else
             {
-                _hud.ShowToast(msg);
+                _audio?.PlayWarning();
+                _hud.ShowToast(msg, ToastKind.Warning);
             }
         }
 
@@ -250,16 +416,18 @@ namespace RoadsOfThePharaohs
                 if (!wasCompleted && Session.ActiveMissionState?.Status == MissionStatus.Completed)
                 {
                     _audio?.PlayMissionComplete();
-                    _hud.ShowToast($"Mission Complete: {Session.ActiveMissionDef.Title} (+{Session.ActiveMissionDef.RewardDeben}d)!", 4.5f);
+                    TriggerLightHaptic();
+                    _hud.ShowToast($"Mission Complete: {Session.ActiveMissionDef.Title} (+{Session.ActiveMissionDef.RewardDeben}d)!", ToastKind.Success, 4.5f);
                 }
                 else
                 {
-                    _hud.ShowToast($"Purchased {qty} {KingdomCatalog.GetCargoInfo(type).DisplayName}.");
+                    _hud.ShowToast($"+{qty} {KingdomCatalog.GetCargoInfo(type).DisplayName} Bought.", ToastKind.Success);
                 }
             }
             else
             {
-                _hud.ShowToast(err);
+                _audio?.PlayWarning();
+                _hud.ShowToast(err, ToastKind.Warning);
             }
         }
 
@@ -289,16 +457,18 @@ namespace RoadsOfThePharaohs
                 if (!wasCompleted && Session.ActiveMissionState?.Status == MissionStatus.Completed)
                 {
                     _audio?.PlayMissionComplete();
-                    _hud.ShowToast($"Sold for +{totalRev}d & Completed {Session.ActiveMissionDef.Title}!", 4.8f);
+                    TriggerLightHaptic();
+                    _hud.ShowToast($"+{totalRev}d Earned · Completed {Session.ActiveMissionDef.Title}!", ToastKind.Success, 4.8f);
                 }
                 else
                 {
-                    _hud.ShowToast($"Sold market cargo at {KingdomCatalog.GetCity(city).DisplayName} for +{totalRev} Deben!");
+                    _hud.ShowToast($"Sold Cargo at {KingdomCatalog.GetCity(city).DisplayName} (+{totalRev} Deben).", ToastKind.Success);
                 }
             }
             else
             {
-                _hud.ShowToast("No Grain, Timber, or Copper aboard Satchel/Cart/Boat to sell.");
+                _audio?.PlayWarning();
+                _hud.ShowToast("No Grain, Timber, or Copper aboard Satchel, Cart, or Boat.", ToastKind.Warning);
             }
         }
 
@@ -308,11 +478,12 @@ namespace RoadsOfThePharaohs
             {
                 SyncAllCargoVisuals();
                 _audio?.PlayCargoTransfer();
-                _hud.ShowToast($"Boarded {qty} {KingdomCatalog.GetCargoInfo(type).DisplayName}!");
+                _hud.ShowToast($"+{qty} {KingdomCatalog.GetCargoInfo(type).DisplayName} Loaded.", ToastKind.Success);
             }
             else
             {
-                _hud.ShowToast(err);
+                _audio?.PlayWarning();
+                _hud.ShowToast(err, ToastKind.Warning);
             }
         }
 
@@ -320,25 +491,69 @@ namespace RoadsOfThePharaohs
         {
             int delivered = Session.DeliverRelevantCargoAtCity(city, out bool completed, out string note);
             SyncAllCargoVisuals();
-            if (delivered > 0) _audio?.PlayCargoTransfer();
-            if (completed) _audio?.PlayMissionComplete();
-            _hud.ShowToast(note, 4.2f);
+            if (completed)
+            {
+                _audio?.PlayMissionComplete();
+                TriggerLightHaptic();
+                _hud.ShowToast(note, ToastKind.Success, 4.5f);
+            }
+            else if (delivered > 0)
+            {
+                _audio?.PlayCargoTransfer();
+                _hud.ShowToast(note, ToastKind.Success, 3.8f);
+            }
+            else
+            {
+                _audio?.PlayWarning();
+                _hud.ShowToast(note, ToastKind.Warning, 3.8f);
+            }
+        }
+
+        public void UiTransferSingle(CargoHold from, CargoHold to, CargoType type, int qty)
+        {
+            if (Session.TryTransferItem(from, to, type, qty))
+            {
+                SyncAllCargoVisuals();
+                _audio?.PlayCargoTransfer();
+                _hud.ShowToast($"+{qty} {KingdomCatalog.GetCargoInfo(type).DisplayName} Transferred.", ToastKind.Success);
+            }
+            else
+            {
+                _audio?.PlayWarning();
+                _hud.ShowToast("Hold Capacity Full or No Space Remaining.", ToastKind.Warning);
+            }
         }
 
         public void UiTransferSatchelToCart()
         {
             int moved = Session.TransferAll(Session.Satchel, Session.CartHold);
             SyncAllCargoVisuals();
-            if (moved > 0) _audio?.PlayCargoTransfer();
-            _hud.ShowToast(moved > 0 ? $"Loaded {moved} items onto Ox-Cart." : "No space or no satchel items.");
+            if (moved > 0)
+            {
+                _audio?.PlayCargoTransfer();
+                _hud.ShowToast($"+{moved} Cargo Loaded onto Ox-Cart.", ToastKind.Success);
+            }
+            else
+            {
+                _audio?.PlayWarning();
+                _hud.ShowToast("Satchel empty or Ox-Cart full.", ToastKind.Warning);
+            }
         }
 
         public void UiTransferCartToBoat()
         {
             int moved = Session.TransferAll(Session.CartHold, Session.BoatHold);
             SyncAllCargoVisuals();
-            if (moved > 0) _audio?.PlayCargoTransfer();
-            _hud.ShowToast(moved > 0 ? $"Transferred {moved} units onto Nile Boat." : "Ox-Cart empty or boat full.");
+            if (moved > 0)
+            {
+                _audio?.PlayCargoTransfer();
+                _hud.ShowToast($"+{moved} Units Loaded onto Nile Boat.", ToastKind.Success);
+            }
+            else
+            {
+                _audio?.PlayWarning();
+                _hud.ShowToast("Ox-Cart empty or Nile Boat hold full.", ToastKind.Warning);
+            }
         }
 
         public void UiTransferAllToBoat()
@@ -347,24 +562,45 @@ namespace RoadsOfThePharaohs
             int m2 = Session.TransferAll(Session.Satchel, Session.BoatHold);
             int total = m1 + m2;
             SyncAllCargoVisuals();
-            if (total > 0) _audio?.PlayCargoTransfer();
-            _hud.ShowToast(total > 0 ? $"Loaded {total} units onto Nile Boat." : "No cargo available or boat hold full.");
+            if (total > 0)
+            {
+                _audio?.PlayCargoTransfer();
+                _hud.ShowToast($"+{total} Units Loaded onto Nile Boat.", ToastKind.Success);
+            }
+            else
+            {
+                _audio?.PlayWarning();
+                _hud.ShowToast("No cargo available or Nile Boat hold full.", ToastKind.Warning);
+            }
         }
 
         public void UiTransferBoatToCart()
         {
             int moved = Session.TransferAll(Session.BoatHold, Session.CartHold);
             SyncAllCargoVisuals();
-            if (moved > 0) _audio?.PlayCargoTransfer();
-            _hud.ShowToast(moved > 0 ? $"Transferred {moved} units onto Ox-Cart." : "Boat empty or Ox-Cart full.");
+            if (moved > 0)
+            {
+                _audio?.PlayCargoTransfer();
+                _hud.ShowToast($"+{moved} Units Unloaded onto Ox-Cart.", ToastKind.Success);
+            }
+            else
+            {
+                _audio?.PlayWarning();
+                _hud.ShowToast("Nile Boat empty or Ox-Cart full.", ToastKind.Warning);
+            }
         }
 
-        public void RestartWorld()
+        public void RestartWorld(bool silent = false)
         {
             if (ActiveMode == TransportMode.DrivingCart) ExitCart();
-            if (ActiveMode == TransportMode.SailingBoat) ExitBoat();
+            if (ActiveMode == TransportMode.SailingBoat)
+            {
+                ActiveMode = TransportMode.OnFoot;
+                _world.Boat.SetOccupied(false);
+            }
 
             Session.Reset();
+            _input.ClearTouchHolds();
 
             var pCc = _world.Player.GetComponent<CharacterController>();
             if (pCc != null) pCc.enabled = false;
@@ -384,7 +620,11 @@ namespace RoadsOfThePharaohs
 
             SyncAllCargoVisuals();
             _camCtrl.SetTarget(_world.Player.transform, TransportMode.OnFoot);
-            _hud.ShowToast("World & missions reset! Check Thebes Mission Board.");
+            _hud.ForceHudRefresh();
+            if (!silent)
+            {
+                _hud.ShowToast("World & contracts reset at Thebes.", ToastKind.Info, 3.5f);
+            }
         }
 
         private void HandleHarborEntered(CityId city)
@@ -392,11 +632,12 @@ namespace RoadsOfThePharaohs
             if (Session.MarkHarborArrived(city))
             {
                 _audio?.PlayArrivalConfirm();
-                _hud?.ShowToast($"Arrived at {KingdomCatalog.GetCity(city).DisplayName} Harbor! Press E / BOARD to disembark & complete delivery.", 4.5f);
+                TriggerLightHaptic();
+                _hud?.ShowToast($"Arrived at {KingdomCatalog.GetCity(city).DisplayName} Harbor! Disembark to deliver.", ToastKind.Success, 4.5f);
             }
             else if (ActiveMode == TransportMode.SailingBoat)
             {
-                _hud?.ShowToast($"Docked inside {KingdomCatalog.GetCity(city).DisplayName} Harbor Zone.", 2.8f);
+                _hud?.ShowToast($"Docked at {KingdomCatalog.GetCity(city).DisplayName} Harbor Zone.", ToastKind.Info, 2.8f);
             }
         }
 
@@ -414,78 +655,143 @@ namespace RoadsOfThePharaohs
             _world.Boat.SyncCargoVisuals(Session.BoatHold);
         }
 
-        private string GetContextPrompt()
+        private InteractionContext BuildInteractionContext()
         {
-            if (ActiveMode == TransportMode.DrivingCart) return "[E / F] Dismount Ox-Cart";
+            if (ActiveMode == TransportMode.DrivingCart)
+            {
+                return new InteractionContext
+                {
+                    HasAction = true,
+                    PcPrompt = "E / F — Dismount Ox-Cart",
+                    TouchVerb = "EXIT CART"
+                };
+            }
+
             if (ActiveMode == TransportMode.SailingBoat)
             {
                 if (_world.Boat.TryGetDockedCity(out CityId docked))
-                    return $"Docked at {KingdomCatalog.GetCity(docked).DisplayName} Harbor — [E / EXIT] Disembark onto Pier";
+                {
+                    string cName = KingdomCatalog.GetCity(docked).DisplayName;
+                    return new InteractionContext
+                    {
+                        HasAction = true,
+                        PcPrompt = $"E / F — Disembark at {cName} Pier",
+                        TouchVerb = "DISEMBARK"
+                    };
+                }
                 if (_world.Boat.TryGetApproachingCity(out CityId near))
-                    return $"Approaching {KingdomCatalog.GetCity(near).DisplayName} Harbor — Enter Glowing Zone";
-                return "Sailing Nile (Follow Buoys to Any City Harbor)";
+                {
+                    return new InteractionContext
+                    {
+                        HasAction = true,
+                        PcPrompt = $"Approaching {KingdomCatalog.GetCity(near).DisplayName} Harbor — Steer Inside Glowing Zone",
+                        TouchVerb = "SAILING"
+                    };
+                }
+                return new InteractionContext { HasAction = false };
             }
-            return _world.Player.NearestInteractable?.GetPrompt(_world.Player, ActiveMode) ?? string.Empty;
+
+            float dCart = Vector3.Distance(_world.Player.transform.position, _world.Cart.transform.position);
+            float dBoat = Vector3.Distance(_world.Player.transform.position, _world.Boat.transform.position);
+            bool canBoat = dBoat <= 7.8f;
+            bool canCart = dCart <= 5.5f;
+
+            var nearest = _world.Player.NearestInteractable;
+            if (nearest == null)
+            {
+                return new InteractionContext
+                {
+                    HasAction = false,
+                    CanQuickBoard = canBoat || canCart,
+                    QuickBoardVerb = canBoat ? "BOARD BOAT" : (canCart ? "MOUNT CART" : string.Empty)
+                };
+            }
+
+            string baseLabel = nearest.GetPrompt(_world.Player, ActiveMode);
+            string verb = "USE";
+            if (nearest is CityStationInteractable st)
+            {
+                verb = st.Kind switch
+                {
+                    StationKind.MissionBoard => "MISSIONS",
+                    StationKind.CityMarket => "TRADE",
+                    StationKind.WarehouseDelivery => "WAREHOUSE",
+                    StationKind.LivestockPen => "LIVESTOCK",
+                    StationKind.MilitaryPost => "GARRISON",
+                    StationKind.HarborTransfer => "HARBOR",
+                    _ => "USE"
+                };
+            }
+            else if (nearest is OxCartVehicle) verb = "CART";
+            else if (nearest is NileBoatVehicle) verb = "BOARD";
+
+            string pcPrompt = canCart && nearest is OxCartVehicle
+                ? $"E — {baseLabel}  |  F — Quick Drive"
+                : $"E — {baseLabel}";
+
+            return new InteractionContext
+            {
+                HasAction = true,
+                PcPrompt = pcPrompt,
+                TouchVerb = verb,
+                CanQuickBoard = canBoat || canCart,
+                QuickBoardVerb = canBoat ? "BOARD BOAT" : (canCart ? "MOUNT CART" : string.Empty)
+            };
         }
 
-        private Vector3 GetObjectiveTargetPos()
+        private Vector3 GetObjectiveTargetPos(ObjectiveStepInfo step)
         {
-            var def = Session.ActiveMissionDef;
-            if (def == null) return _world.StationPositions[(CityId.Thebes, StationKind.MissionBoard)];
-
-            StationKind targetKind = def.Type switch
+            if (!step.HasActiveMission)
             {
-                MissionType.LivestockTransport => Session.GetTotalOwnedCount(CargoType.Livestock) < def.PrimaryTargetQty
-                    ? StationKind.LivestockPen : StationKind.LivestockPen,
-                MissionType.MilitaryReinforcement => Session.GetTotalOwnedCount(CargoType.Soldiers) < def.PrimaryTargetQty
-                    ? StationKind.MilitaryPost : StationKind.MilitaryPost,
-                MissionType.TimberCopperTrade => StationKind.CityMarket,
-                MissionType.MarketProcurement => StationKind.CityMarket,
-                _ => StationKind.WarehouseDelivery
-            };
-
-            CityId targetCity = def.DestinationCity;
-            if (def.Type == MissionType.LivestockTransport && Session.GetTotalOwnedCount(CargoType.Livestock) < def.PrimaryTargetQty)
-                targetCity = def.OriginCity;
-            else if (def.Type == MissionType.MilitaryReinforcement && Session.GetTotalOwnedCount(CargoType.Soldiers) < def.PrimaryTargetQty)
-                targetCity = def.OriginCity;
-            else if (def.Type != MissionType.MarketProcurement &&
-                     Session.GetTotalOwnedCount(def.PrimaryCargo) < def.PrimaryTargetQty)
-                targetCity = def.OriginCity;
+                CityId nearest = GetCurrentCity();
+                if (_world.StationPositions.TryGetValue((nearest, StationKind.MissionBoard), out Vector3 mbPos)) return mbPos;
+                return _world.StationPositions[(CityId.Thebes, StationKind.MissionBoard)];
+            }
 
             if (ActiveMode == TransportMode.SailingBoat)
             {
-                var c = KingdomCatalog.GetCity(targetCity);
+                var c = KingdomCatalog.GetCity(step.TargetCity);
                 return new Vector3(c.HarborCenterX, 1.5f, c.HarborCenterZ);
             }
 
-            if (_world.StationPositions.TryGetValue((targetCity, targetKind), out Vector3 pos)) return pos;
-            if (_world.StationPositions.TryGetValue((targetCity, StationKind.CityMarket), out pos)) return pos;
+            StationKind kind = (StationKind)step.TargetStation;
+            if (_world.StationPositions.TryGetValue((step.TargetCity, kind), out Vector3 pos)) return pos;
+            if (_world.StationPositions.TryGetValue((step.TargetCity, StationKind.CityMarket), out pos)) return pos;
             return _world.Player.transform.position;
         }
 
-        private string GetDistanceHint()
+        private static string GetShortStationTag(StationKind kind)
         {
-            var st = Session.ActiveMissionState;
-            if (st == null || st.Status == MissionStatus.Completed) return "";
-            Transform refTf = ActiveMode == TransportMode.DrivingCart
-                ? _world.Cart.transform
-                : (ActiveMode == TransportMode.SailingBoat ? _world.Boat.transform : _world.Player.transform);
-            Vector3 target = GetObjectiveTargetPos();
-            Vector3 d = target - refTf.position;
-            d.y = 0f;
-            return $"| Dist: {Mathf.RoundToInt(d.magnitude)}m";
+            return kind switch
+            {
+                StationKind.MissionBoard => "BOARD",
+                StationKind.CityMarket => "MARKET",
+                StationKind.WarehouseDelivery => "WAREHOUSE",
+                StationKind.LivestockPen => "YARD",
+                StationKind.MilitaryPost => "GARRISON",
+                StationKind.HarborTransfer => "HARBOR",
+                _ => "TARGET"
+            };
         }
 
-        private void UpdateObjectiveBeacon()
+        private void UpdateObjectiveBeacon(ObjectiveStepInfo step, Vector3 targetPos)
         {
             if (_world.ObjectiveBeacon == null) return;
-            bool show = Session.ActiveMissionState != null && Session.ActiveMissionState.Status == MissionStatus.Active;
+            bool show = step.HasActiveMission && !step.IsFailed;
             _world.ObjectiveBeacon.gameObject.SetActive(show);
             if (!show) return;
-            Vector3 target = GetObjectiveTargetPos();
-            _world.ObjectiveBeacon.position = new Vector3(target.x, 5.4f + Mathf.Sin(UnityEngine.Time.time * 2.5f) * 0.45f, target.z);
+            _world.ObjectiveBeacon.position = new Vector3(targetPos.x, 5.4f + Mathf.Sin(UnityEngine.Time.time * 2.5f) * 0.45f, targetPos.z);
             _world.ObjectiveBeacon.Rotate(0f, 55f * UnityEngine.Time.deltaTime, 0f, Space.World);
+        }
+
+        private void TriggerLightHaptic()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (Settings != null && Settings.VibrationEnabled)
+            {
+                Handheld.Vibrate();
+            }
+#endif
         }
     }
 }

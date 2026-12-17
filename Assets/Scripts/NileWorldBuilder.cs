@@ -155,7 +155,7 @@ namespace RoadsOfThePharaohs
 
                 Vector3 transferPos = new Vector3(34.5f, BankElevationY, meta.HarborCenterZ);
                 var transferSt = SpawnPropStation(root, catalog?.cratesStacked, meta.Id, StationKind.HarborTransfer,
-                    transferPos, $"[E] {meta.DisplayName} Dock Transfer", new Color(0.24f, 0.72f, 0.78f));
+                    transferPos, $"{meta.DisplayName} Dock Transfer", new Color(0.24f, 0.72f, 0.78f));
                 RegisterStation(artifacts, transferSt);
             }
 
@@ -313,6 +313,29 @@ namespace RoadsOfThePharaohs
             BuildRoadSegment(roadGroup, "ThebesPierSpur", new Vector3(-6f, 1.62f, 20f), new Vector3(31f, 1.62f, 42f), 5.6f, catalog);
             BuildRoadSegment(roadGroup, "AbydosPierSpur", new Vector3(-10f, 1.62f, 175f), new Vector3(31f, 1.62f, 175f), 5.4f, catalog);
             BuildRoadSegment(roadGroup, "MemphisPierSpur", new Vector3(-4f, 1.62f, 315f), new Vector3(31f, 1.62f, 315f), 5.6f, catalog);
+
+            // Subtle King's Road sandstone cairns & Nile river channel markers for effortless wayfinding
+            Material cairnMat = CreateLitMaterial(new Color(0.84f, 0.69f, 0.36f), null, 0.2f);
+            Material channelMat = CreateLitMaterial(new Color(0.95f, 0.78f, 0.26f), null, 0.4f);
+            for (float z = -100f; z <= 300f; z += 55f)
+            {
+                var cairn = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cairn.name = $"RoadMarker_{z:F0}";
+                cairn.transform.SetParent(roadGroup, false);
+                cairn.transform.position = new Vector3(-13f, SampleGroundHeight(-13f, z) + 0.65f, z);
+                cairn.transform.localScale = new Vector3(0.45f, 1.3f, 0.45f);
+                Object.Destroy(cairn.GetComponent<Collider>());
+                cairn.GetComponent<Renderer>().sharedMaterial = cairnMat;
+
+                var riverMarker = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                riverMarker.name = $"NileChannelMarker_{z:F0}";
+                riverMarker.transform.SetParent(roadGroup, false);
+                riverMarker.transform.position = new Vector3(68f, WaterSurfaceY + 0.55f, z);
+                riverMarker.transform.rotation = Quaternion.Euler(0f, 45f, 0f);
+                riverMarker.transform.localScale = new Vector3(0.55f, 1.1f, 0.55f);
+                Object.Destroy(riverMarker.GetComponent<Collider>());
+                riverMarker.GetComponent<Renderer>().sharedMaterial = channelMat;
+            }
         }
 
         private static void BuildEdfuCity(Transform root, VisualAssetCatalog catalog, NileWorldArtifacts artifacts)
@@ -334,13 +357,13 @@ namespace RoadsOfThePharaohs
             SpawnLivestockYardVisuals(g, catalog, new Vector3(2f, BankElevationY, -138f));
 
             RegisterStation(artifacts, SpawnPropStation(root, catalog?.pillarDecorated, CityId.Edfu, StationKind.MissionBoard,
-                new Vector3(-22f, BankElevationY, -124f), "[E] Edfu Mission Board", new Color(0.96f, 0.78f, 0.20f)));
+                new Vector3(-22f, BankElevationY, -124f), "Edfu Mission Board", new Color(0.96f, 0.78f, 0.20f)));
             RegisterStation(artifacts, SpawnNpcStation(root, catalog?.citizenMaleWorker, "EdfuMarketNPC",
-                CityId.Edfu, StationKind.CityMarket, new Vector3(-12f, BankElevationY, -120f), 180f, "[E] Edfu Grain & Copper Market", new Color(0.92f, 0.70f, 0.22f)));
+                CityId.Edfu, StationKind.CityMarket, new Vector3(-12f, BankElevationY, -120f), 180f, "Edfu Market — Talk / Trade", new Color(0.92f, 0.70f, 0.22f)));
             RegisterStation(artifacts, SpawnPropStation(root, catalog?.granaryHouse, CityId.Edfu, StationKind.WarehouseDelivery,
-                new Vector3(-22f, BankElevationY, -136f), "[E] Edfu Royal Warehouse", new Color(0.32f, 0.80f, 0.45f)));
+                new Vector3(-22f, BankElevationY, -136f), "Open Edfu Warehouse", new Color(0.32f, 0.80f, 0.45f)));
             RegisterStation(artifacts, SpawnPropStation(root, catalog?.fenceWood, CityId.Edfu, StationKind.LivestockPen,
-                new Vector3(2f, BankElevationY, -135f), "[E] Edfu Livestock Yard", new Color(0.82f, 0.65f, 0.35f)));
+                new Vector3(2f, BankElevationY, -135f), "Edfu Livestock Yard", new Color(0.82f, 0.65f, 0.35f)));
         }
 
         private static void BuildThebesCity(Transform root, VisualAssetCatalog catalog, NileWorldArtifacts artifacts)
@@ -359,15 +382,15 @@ namespace RoadsOfThePharaohs
             SpawnLivestockYardVisuals(g, catalog, new Vector3(-28f, BankElevationY, -4f));
 
             RegisterStation(artifacts, SpawnPropStation(root, catalog?.pillarDecorated, CityId.Thebes, StationKind.MissionBoard,
-                new Vector3(-21f, BankElevationY, 16f), "[E] Thebes Mission Board", new Color(0.96f, 0.78f, 0.20f)));
+                new Vector3(-21f, BankElevationY, 16f), "Thebes Mission Board", new Color(0.96f, 0.78f, 0.20f)));
             RegisterStation(artifacts, SpawnNpcStation(root, catalog?.citizenMaleWorker, "ThebesMarketNPC",
-                CityId.Thebes, StationKind.CityMarket, new Vector3(-12f, BankElevationY, 22f), 205f, "[E] Thebes Market", new Color(0.92f, 0.70f, 0.22f)));
+                CityId.Thebes, StationKind.CityMarket, new Vector3(-12f, BankElevationY, 22f), 205f, "Thebes Market — Talk / Trade", new Color(0.92f, 0.70f, 0.22f)));
             RegisterStation(artifacts, SpawnPropStation(root, catalog?.granaryHouse, CityId.Thebes, StationKind.WarehouseDelivery,
-                new Vector3(-12f, BankElevationY, 4f), "[E] Thebes Warehouse", new Color(0.32f, 0.80f, 0.45f)));
+                new Vector3(-12f, BankElevationY, 4f), "Open Thebes Warehouse", new Color(0.32f, 0.80f, 0.45f)));
             RegisterStation(artifacts, SpawnPropStation(root, catalog?.fenceWood, CityId.Thebes, StationKind.LivestockPen,
-                new Vector3(-26f, BankElevationY, -1f), "[E] Thebes Livestock Pen", new Color(0.82f, 0.65f, 0.35f)));
+                new Vector3(-26f, BankElevationY, -1f), "Thebes Livestock Pen", new Color(0.82f, 0.65f, 0.35f)));
             RegisterStation(artifacts, SpawnNpcStation(root, catalog?.citizenMaleWorker, "ThebesBarracksCaptain",
-                CityId.Thebes, StationKind.MilitaryPost, new Vector3(3f, BankElevationY, 31f), 200f, "[E] Thebes Garrison Post", new Color(0.86f, 0.30f, 0.26f)));
+                CityId.Thebes, StationKind.MilitaryPost, new Vector3(3f, BankElevationY, 31f), 200f, "Thebes Garrison Post", new Color(0.86f, 0.30f, 0.26f)));
         }
 
         private static void BuildAbydosCity(Transform root, VisualAssetCatalog catalog, NileWorldArtifacts artifacts)
@@ -383,11 +406,11 @@ namespace RoadsOfThePharaohs
             PlaceBuilding(g, catalog?.bannerYellow, "AbydosBanner1", new Vector3(25f, BankElevationY, 181f), 0f, 1.7f, new Color(0.92f, 0.76f, 0.18f), new Vector3(0.5f, 3.2f, 0.5f), false);
 
             RegisterStation(artifacts, SpawnPropStation(root, catalog?.pillarDecorated, CityId.Abydos, StationKind.MissionBoard,
-                new Vector3(-22f, BankElevationY, 174f), "[E] Abydos Mission Board", new Color(0.96f, 0.78f, 0.20f)));
+                new Vector3(-22f, BankElevationY, 174f), "Abydos Mission Board", new Color(0.96f, 0.78f, 0.20f)));
             RegisterStation(artifacts, SpawnNpcStation(root, catalog?.citizenMaleWorker, "AbydosMarketNPC",
-                CityId.Abydos, StationKind.CityMarket, new Vector3(-10f, BankElevationY, 176f), 180f, "[E] Abydos Timber & Copper Market", new Color(0.92f, 0.70f, 0.22f)));
+                CityId.Abydos, StationKind.CityMarket, new Vector3(-10f, BankElevationY, 176f), 180f, "Abydos Market — Talk / Trade", new Color(0.92f, 0.70f, 0.22f)));
             RegisterStation(artifacts, SpawnPropStation(root, catalog?.granaryHouse, CityId.Abydos, StationKind.WarehouseDelivery,
-                new Vector3(-21f, BankElevationY, 160f), "[E] Abydos Supply Warehouse", new Color(0.32f, 0.80f, 0.45f)));
+                new Vector3(-21f, BankElevationY, 160f), "Open Abydos Warehouse", new Color(0.32f, 0.80f, 0.45f)));
         }
 
         private static void BuildMemphisCity(Transform root, VisualAssetCatalog catalog, NileWorldArtifacts artifacts)
@@ -405,13 +428,13 @@ namespace RoadsOfThePharaohs
             PlaceBuilding(g, catalog?.bannerBlue, "MemphisBanner2", new Vector3(26f, BankElevationY, 321f), 0f, 1.8f, new Color(0.22f, 0.48f, 0.85f), new Vector3(0.5f, 3.5f, 0.5f), false);
 
             RegisterStation(artifacts, SpawnPropStation(root, catalog?.pillarDecorated, CityId.Memphis, StationKind.MissionBoard,
-                new Vector3(-16f, BankElevationY, 314f), "[E] Memphis Mission Board", new Color(0.96f, 0.78f, 0.20f)));
+                new Vector3(-16f, BankElevationY, 314f), "Memphis Mission Board", new Color(0.96f, 0.78f, 0.20f)));
             RegisterStation(artifacts, SpawnNpcStation(root, catalog?.citizenFemaleDress, "MemphisMarketNPC",
-                CityId.Memphis, StationKind.CityMarket, new Vector3(6f, BankElevationY, 318f), 180f, "[E] Memphis Royal Market", new Color(0.92f, 0.76f, 0.24f)));
+                CityId.Memphis, StationKind.CityMarket, new Vector3(6f, BankElevationY, 318f), 180f, "Memphis Market — Talk / Trade", new Color(0.92f, 0.76f, 0.24f)));
             RegisterStation(artifacts, SpawnPropStation(root, catalog?.granaryHouse, CityId.Memphis, StationKind.WarehouseDelivery,
-                new Vector3(-16f, BankElevationY, 298f), "[E] Memphis Storehouse", new Color(0.32f, 0.80f, 0.45f)));
+                new Vector3(-16f, BankElevationY, 298f), "Open Memphis Storehouse", new Color(0.32f, 0.80f, 0.45f)));
             RegisterStation(artifacts, SpawnNpcStation(root, catalog?.citizenMaleWorker, "MemphisGarrisonCmdr",
-                CityId.Memphis, StationKind.MilitaryPost, new Vector3(16f, BankElevationY, 302f), 270f, "[E] Memphis Garrison Depot", new Color(0.86f, 0.30f, 0.26f)));
+                CityId.Memphis, StationKind.MilitaryPost, new Vector3(16f, BankElevationY, 302f), 270f, "Memphis Garrison Depot", new Color(0.86f, 0.30f, 0.26f)));
         }
 
         private static void SpawnLivestockYardVisuals(Transform parent, VisualAssetCatalog catalog, Vector3 center)
@@ -856,14 +879,27 @@ namespace RoadsOfThePharaohs
 
         private static Transform CreateObjectiveBeacon(Transform root)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = "ObjectiveWaypointBeacon";
-            go.transform.SetParent(root, false);
-            go.transform.localScale = new Vector3(0.85f, 1.8f, 0.85f);
-            go.transform.rotation = Quaternion.Euler(45f, 45f, 0f);
-            Object.Destroy(go.GetComponent<Collider>());
-            go.GetComponent<Renderer>().sharedMaterial = CreateLitMaterial(new Color(1.0f, 0.82f, 0.16f), null, 0.7f);
-            return go.transform;
+            var holder = new GameObject("ObjectiveWaypointBeacon");
+            holder.transform.SetParent(root, false);
+
+            var diamond = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            diamond.name = "Diamond";
+            diamond.transform.SetParent(holder.transform, false);
+            diamond.transform.localScale = new Vector3(0.95f, 1.9f, 0.95f);
+            diamond.transform.rotation = Quaternion.Euler(45f, 45f, 0f);
+            Object.Destroy(diamond.GetComponent<Collider>());
+            Material goldMat = CreateLitMaterial(new Color(1.0f, 0.82f, 0.16f), null, 0.75f);
+            diamond.GetComponent<Renderer>().sharedMaterial = goldMat;
+
+            var beam = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            beam.name = "LightShaft";
+            beam.transform.SetParent(holder.transform, false);
+            beam.transform.localPosition = new Vector3(0f, 7.5f, 0f);
+            beam.transform.localScale = new Vector3(0.22f, 14.0f, 0.22f);
+            Object.Destroy(beam.GetComponent<Collider>());
+            beam.GetComponent<Renderer>().sharedMaterial = goldMat;
+
+            return holder.transform;
         }
 
         private static void SpawnGroundPad(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat, Color fallbackColor)

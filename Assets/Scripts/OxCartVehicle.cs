@@ -63,7 +63,7 @@ namespace RoadsOfThePharaohs
         }
 
         public bool CanInteract(PlayerCharacterController player, TransportMode activeMode) => activeMode == TransportMode.OnFoot;
-        public string GetPrompt(PlayerCharacterController player, TransportMode activeMode) => "[E] Ox-Cart (Load / Drive [F])";
+        public string GetPrompt(PlayerCharacterController player, TransportMode activeMode) => "Ox-Cart (Cargo & Drive)";
         public void Interact() => OnInteractRequested?.Invoke();
 
         public Vector3[] GetDismountCandidates()

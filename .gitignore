@@ -9,6 +9,7 @@
 .idea/
 .gradle/
 builds/
+builds_baseline_v1_0_0/
 Tests/bin/
 Tests/obj/
 *.apk

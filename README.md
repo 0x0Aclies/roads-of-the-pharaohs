@@ -41,18 +41,22 @@ Every cargo category renders distinct 3D visuals aboard the cart and boat matchi
 - **Interact / Trade / Mission Board / Dismount:** `E`
 - **Mount / Exit Nearest Vehicle:** `F`
 - **Vehicle Brake:** `Space`
-- **Pause Menu:** `Esc` or click **MENU**
+- **Cargo & Inventory:** `I` or `Tab` (or **CARGO** HUD button)
+- **Travel Overview Map:** `M` (or **MAP** HUD button)
+- **Pause / Back:** `Esc` or click **MENU**
 
 ### Android (`builds/Android/RoadsOfThePharaohs.apk`)
-- **Walk / Run:** Bottom-left **Virtual Joystick**
-- **Drive / Sail:** **< LEFT / RIGHT >** steering pedals and **GO / SAIL** / **REV** pedals
+- **Walk / Run:** Bottom-left **Virtual Joystick** + **RUN** hold button
+- **Drive / Sail:** **< LEFT / RIGHT >** steering pedals + **GO / SAIL**, **REV**, and **BRAKE** pedals
 - **Orbit Camera:** Drag the right half of the screen
-- **Interact / Mount / Missions / Pause:** **USE**, **BOARD**, **MISSIONS**, and **MENU**
+- **Interact / Quick Board / HUD:** Dynamic contextual **USE** (`TRADE`, `MISSIONS`, `WAREHOUSE`, etc.), **MOUNT CART / BOARD BOAT**, **EXIT VEHICLE**, **CARGO**, **MAP**, **MISSIONS**, and **MENU**
 
 ---
 
 ## Documentation Suite
-- [STUDENT_GUIDE.md](STUDENT_GUIDE.md) — Plain-language architecture walkthrough for professor Q&A
+- [UX_AUDIT.md](UX_AUDIT.md) — Phase A UX audit & before-capture findings
+- [UX_IMPLEMENTATION_REPORT.md](UX_IMPLEMENTATION_REPORT.md) — Complete UX overhaul summary & verification evidence
+- [STUDENT_GUIDE.md](STUDENT_GUIDE.md) — Plain-language gameplay, graphics & UX architecture walkthrough for professor Q&A
 - [REPORT_OUTLINE.md](REPORT_OUTLINE.md) — Report structure mapped to CSC-317 grading criteria
 - [DEMO_VIDEO_SCRIPT.md](DEMO_VIDEO_SCRIPT.md) — 3–4 minute presentation & live demo script
 - [TEAM_CONTRIBUTIONS_TEMPLATE.md](TEAM_CONTRIBUTIONS_TEMPLATE.md) — Team roster & contribution sign-off template
@@ -61,6 +65,6 @@ Every cargo category renders distinct 3D visuals aboard the cart and boat matchi
 ---
 
 ## Verification Summary (Isolated Build)
-- **Standalone Unit Tests (`Tests/RoadsTests.csproj`):** `4 passed, 0 failed, 0 skipped` (all 6 mission types, exact-once rewards, urgent timer expiry/retry, capacity bounds, and 4-city harbor zone math).
+- **Standalone Unit Tests (`Tests/RoadsTests.csproj`):** `8 passed, 0 failed, 0 skipped` (all 6 contracts, exact-once rewards, urgent timer/retry, capacity bounds, harbor math, `GetActiveObjectiveStep`, `NavigationMath`, save/restore snapshots, and item transfers).
 - **Windows x64 Build (`RoadsOfThePharaohs.exe`):** Built with `0` errors (`PE32+ x86-64 Windows GUI`); not executed on a Windows host.
-- **Android ARM64 Build (`RoadsOfThePharaohs.apk`, `com.csc317.roadsofthepharaohs`):** Built with `0` errors (`34 MB` APK); verified live on Android 14 emulator (`civ_verify_34`) and installed onto HONOR `DNY-NX9` (`AU3NVB5616002226`).
+- **Android ARM64 Build (`RoadsOfThePharaohs.apk`, `com.csc317.roadsofthepharaohs`):** Built with `0` errors (`34 MB` APK); verified live across Main Menu, HUD, Cargo & Inventory, Travel Overview, Mission Board, and `2400x1080` ultrawide layout on Android 14 emulator (`civ_verify_34`, `0` Unity/AndroidRuntime error lines), and installed onto HONOR `DNY-NX9` (`AU3NVB5616002226`).

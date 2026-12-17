@@ -49,3 +49,33 @@ This guide explains the codebase in plain, presentation-ready language so every 
 - **Terrain (`CreateTerrainMesh`):** Built programmatically from height function `SampleGroundHeight(x, z)` so west-bank towns sit on flat sandstone (`y = 1.6m`), slope down at `x = 34..40m` into the submerged riverbed (`y = -2.6m`), and rise into desert cliffs on the east bank (`x >= 100m`).
 - **Lighting:** Warm `DirectionalLight` with soft shadows + `AmbientMode.Trilight` + linear fog.
 - **Shaders:** Uses URP `Custom/MobileCivilizationLit` (lit diffuse + normal + smoothness) and `Custom/MobileNileWater` (animated river water).
+
+---
+
+## 3. UX & UI Architecture (Presentation Q&A Notes)
+
+| New UX Script | Role | Key Concepts |
+|---|---|---|
+| `Assets/Scripts/EgyptianUiTheme.cs` | Visual design palette, sprite helper, `Screen.safeArea`, `GameSettingsData` | Papyrus/warm-brown/gold theme consistency, anchor-scaled bars, `PlayerPrefs` JSON persistence |
+| `Assets/Scripts/NavigationGuideUi.cs` | Top compass strip and pooled screen markers | 3D-to-2D projection (`Camera.WorldToScreenPoint`), viewport clamping, zero runtime `Destroy`/`Instantiate` churn |
+| `Assets/Scripts/JourneyPersistence.cs` | Saves/restores session + world positions | Clean serialization of pure `SessionSnapshot` for Main Menu `Continue Journey` |
+
+### How the HUD Gets Mission State Without Wasting Frame Time
+- `PharaohRoadSession` maintains an integer `StateVersion` incremented whenever money, cargo, missions, or deliveries change, plus a pure C# method `GetActiveObjectiveStep(CityId)` that decides whether the player currently needs to acquire goods at the origin city or deliver/sell them at the destination.
+- `GameHudController.RefreshHud()` checks whether `StateVersion`, `currentCity`, `ActiveMode`, or integer countdown seconds changed before updating UI strings or fill bars — eliminating steady-frame GC string allocations.
+
+### How Contextual Interactions Work Across PC & Android
+- `RoadsOfThePharaohsGame.BuildInteractionContext()` inspects `PlayerCharacterController.NearestInteractable` (`IRoadInteractable`) and vehicle proximity to produce both a keyboard prompt (`E — Talk / Trade`) and a short mobile verb (`TRADE`, `MISSIONS`, `WAREHOUSE`, `MOUNT CART`, `BOARD BOAT`).
+- On PC, a bottom-center papyrus prompt badge appears in range; on Android, keyboard strings are hidden, `BtnTouchInteract` updates its label and `interactable` state dynamically, and quick-board only appears when standing close enough to board.
+
+### How Inventory UI Synchronizes With Real Gameplay & 3D Cargo
+- The 4-panel **Cargo & Inventory** view reads directly from `Session.Satchel`, `Session.CartHold`, `Session.BoatHold`, and `Session.GetDeliveredCount(type)`.
+- Clicking `+1`/`+3` Buy or `-> Cart` / `-> Boat` calls `PharaohRoadSession.TryBuyCommodity` / `TryTransferItem` and then invokes `SyncAllCargoVisuals()`, immediately updating visible 3D sacks, timber, copper crates, pen livestock, and boat soldiers.
+
+### How Navigation Markers & Compass Work
+- `NavigationMath` computes flat horizontal bearing (`Math.Atan2(dx, dz)`) and shortest signed delta angle from the camera yaw (`_camCtrl.YawDegrees`).
+- `NavigationGuideUi` slides cardinal ticks (`N..NW`) and the objective chevron across the compass bar, projects the active target via `Camera.WorldToScreenPoint` onto a pooled badge clamped safely inside screen bounds, and displays pooled badges for nearby city stations (`MARKET`, `WAREHOUSE`, `DOCK`, `MISSIONS`).
+
+### Mobile Controls vs. PC Controls
+- Both platforms feed the same `PlayerInputHandler` properties (`MoveAxis`, `LookDelta`, `RunHeld`, `BrakeHeld`, `InteractPressed`, `VehicleTogglePressed`).
+- `TouchControlsRoot` renders inside `SafeAreaRoot`, places the right-half `CameraDragZone` behind buttons so drags never accidentally fire buttons, swaps Joystick + `RUN` on foot for steering pedals + `GO/SAIL` + `REV` + `BRAKE` + `EXIT VEHICLE` when mounted, and clears held touch states cleanly whenever a modal opens.

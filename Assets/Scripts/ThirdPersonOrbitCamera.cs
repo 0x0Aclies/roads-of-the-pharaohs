@@ -18,6 +18,11 @@ namespace RoadsOfThePharaohs
         private Vector3 _smoothedPivot;
         private bool _initializedPivot;
 
+        public float Sensitivity { get; set; } = 1.0f;
+        public bool InvertY { get; set; }
+        public bool ShowcaseOrbitMode { get; set; }
+        public float YawDegrees => _yaw;
+
         public void Configure(Camera cam, Transform initialTarget, float initialYaw = 45f)
         {
             _cam = cam;
@@ -39,16 +44,25 @@ namespace RoadsOfThePharaohs
 
         public void AddLookInput(Vector2 delta)
         {
-            if (delta.sqrMagnitude < 0.0001f) return;
-            _yaw = Mathf.Repeat(_yaw + delta.x, 360f);
+            if (ShowcaseOrbitMode || delta.sqrMagnitude < 0.0001f) return;
+            float sens = Mathf.Clamp(Sensitivity, 0.35f, 2.5f);
+            float ySign = InvertY ? -1f : 1f;
+            _yaw = Mathf.Repeat(_yaw + delta.x * sens, 360f);
             float minPitch = _mode == TransportMode.OnFoot ? 8f : 12f;
             float maxPitch = _mode == TransportMode.SailingBoat ? 58f : 52f;
-            _pitch = Mathf.Clamp(_pitch - delta.y, minPitch, maxPitch);
+            _pitch = Mathf.Clamp(_pitch - (delta.y * ySign * sens), minPitch, maxPitch);
         }
 
         private void LateUpdate()
         {
             if (_cam == null || _target == null) return;
+
+            float dt = UnityEngine.Time.deltaTime;
+            if (ShowcaseOrbitMode)
+            {
+                _yaw = Mathf.Repeat(_yaw + 9.5f * dt, 360f);
+                _pitch = Mathf.Lerp(_pitch, 20f, 1f - Mathf.Exp(-3f * dt));
+            }
 
             float desiredDist = _mode switch
             {
@@ -71,7 +85,6 @@ namespace RoadsOfThePharaohs
             float followSpeed = _mode == TransportMode.SailingBoat ? 6f : (_mode == TransportMode.DrivingCart ? 8.5f : 12f);
 
             Vector3 targetPivot = _target.position + Vector3.up * pivotHeight;
-            float dt = UnityEngine.Time.deltaTime;
             if (!_initializedPivot)
             {
                 _smoothedPivot = targetPivot;

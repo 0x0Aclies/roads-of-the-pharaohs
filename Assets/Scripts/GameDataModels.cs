@@ -46,6 +46,147 @@ namespace RoadsOfThePharaohs
         Failed = 3
     }
 
+    public enum ObjectiveStationTarget
+    {
+        MissionBoard = 0,
+        CityMarket = 1,
+        WarehouseDelivery = 2,
+        LivestockPen = 3,
+        MilitaryPost = 4,
+        HarborTransfer = 5
+    }
+
+    public readonly struct ObjectiveStepInfo
+    {
+        public readonly bool HasActiveMission;
+        public readonly bool AllMissionsCompleted;
+        public readonly string MissionId;
+        public readonly string MissionTitle;
+        public readonly string RouteLabel;
+        public readonly string StepText;
+        public readonly int CurrentProgress;
+        public readonly int TargetProgress;
+        public readonly string SecondaryProgressText;
+        public readonly int RewardDeben;
+        public readonly float RemainingSeconds;
+        public readonly bool IsTimed;
+        public readonly bool IsFailed;
+        public readonly CityId TargetCity;
+        public readonly ObjectiveStationTarget TargetStation;
+
+        public ObjectiveStepInfo(
+            bool hasActiveMission,
+            bool allMissionsCompleted,
+            string missionId,
+            string missionTitle,
+            string routeLabel,
+            string stepText,
+            int currentProgress,
+            int targetProgress,
+            string secondaryProgressText,
+            int rewardDeben,
+            float remainingSeconds,
+            bool isTimed,
+            bool isFailed,
+            CityId targetCity,
+            ObjectiveStationTarget targetStation)
+        {
+            HasActiveMission = hasActiveMission;
+            AllMissionsCompleted = allMissionsCompleted;
+            MissionId = missionId;
+            MissionTitle = missionTitle;
+            RouteLabel = routeLabel;
+            StepText = stepText;
+            CurrentProgress = currentProgress;
+            TargetProgress = targetProgress;
+            SecondaryProgressText = secondaryProgressText;
+            RewardDeben = rewardDeben;
+            RemainingSeconds = remainingSeconds;
+            IsTimed = isTimed;
+            IsFailed = isFailed;
+            TargetCity = targetCity;
+            TargetStation = targetStation;
+        }
+    }
+
+    /// <summary>
+    /// Pure navigation calculations for the HUD compass strip and destination direction markers.
+    /// </summary>
+    public static class NavigationMath
+    {
+        public static float ComputeBearingDegrees(float fromX, float fromZ, float toX, float toZ)
+        {
+            float dx = toX - fromX;
+            float dz = toZ - fromZ;
+            if ((dx * dx + dz * dz) < 0.0001f) return 0f;
+            double deg = Math.Atan2(dx, dz) * (180.0 / Math.PI);
+            deg %= 360.0;
+            if (deg < 0.0) deg += 360.0;
+            return (float)deg;
+        }
+
+        public static float ComputeSignedDeltaAngle(float currentHeadingDeg, float targetBearingDeg)
+        {
+            double delta = (targetBearingDeg - currentHeadingDeg) % 360.0;
+            if (delta > 180.0) delta -= 360.0;
+            if (delta < -180.0) delta += 360.0;
+            return (float)delta;
+        }
+
+        public static float ComputeHorizontalDistance(float fromX, float fromZ, float toX, float toZ)
+        {
+            float dx = toX - fromX;
+            float dz = toZ - fromZ;
+            return (float)Math.Sqrt(dx * dx + dz * dz);
+        }
+
+        public static float ComputeCompassNormalizedX(float signedDeltaDeg, float halfFovDeg = 90f)
+        {
+            if (halfFovDeg <= 0.01f) return 0f;
+            float norm = signedDeltaDeg / halfFovDeg;
+            if (norm < -1f) return -1f;
+            if (norm > 1f) return 1f;
+            return norm;
+        }
+    }
+
+    [Serializable]
+    public sealed class SessionSnapshot
+    {
+        public int MoneyDeben;
+        public int TotalSpentDeben;
+        public int TotalEarnedDeben;
+        public int TotalDeliveredUnits;
+        public int TotalSoldUnits;
+        public string ActiveMissionId;
+        public int[] SatchelCounts = new int[5];
+        public int[] CartCounts = new int[5];
+        public int[] BoatCounts = new int[5];
+        public int[] DeliveredByCargo = new int[5];
+        public int CompletedDestinationMask;
+
+        public string[] MissionIds = Array.Empty<string>();
+        public int[] MissionStatuses = Array.Empty<int>();
+        public float[] MissionRemainingSeconds = Array.Empty<float>();
+        public int[] MissionDeliveredPrimary = Array.Empty<int>();
+        public int[] MissionDeliveredSecondary = Array.Empty<int>();
+        public bool[] MissionHarborArrived = Array.Empty<bool>();
+        public bool[] MissionRewardPaid = Array.Empty<bool>();
+
+        public float PlayerX;
+        public float PlayerY;
+        public float PlayerZ;
+        public float PlayerYaw;
+        public float CartX;
+        public float CartY;
+        public float CartZ;
+        public float CartYaw;
+        public float BoatX;
+        public float BoatY;
+        public float BoatZ;
+        public float BoatYaw;
+    }
+
     public readonly struct CityMetadata
     {
         public readonly CityId Id;
@@ -422,6 +563,11 @@ namespace RoadsOfThePharaohs
 
         private readonly Dictionary<string, MissionProgressState> _missionStates = new Dictionary<string, MissionProgressState>(StringComparer.Ordinal);
         private readonly HashSet<string> _paidMissionRewards = new HashSet<string>(StringComparer.Ordinal);
+        private readonly int[] _deliveredByCargo = new int[5];
+        private readonly HashSet<CityId> _completedDestinations = new HashSet<CityId>();
+
+        public event Action OnStateChanged;
+        public int StateVersion { get; private set; }
 
         public int MoneyDeben { get; private set; }
         public int TotalSpentDeben { get; private set; }
@@ -463,6 +609,8 @@ namespace RoadsOfThePharaohs
             TotalEarnedDeben = 0;
             TotalDeliveredUnits = 0;
             TotalSoldUnits = 0;
+            Array.Clear(_deliveredByCargo, 0, _deliveredByCargo.Length);
+            _completedDestinations.Clear();
             Satchel.Clear();
             CartHold.Clear();
             BoatHold.Clear();
@@ -482,7 +630,11 @@ namespace RoadsOfThePharaohs
 
             // Start immediately with the introductory Grain for Abydos contract active
             AcceptMission(MissionBoardCatalog.All[0].Id, out _);
+            NotifyChanged();
         }
+
+        public int GetDeliveredCount(CargoType type) => _deliveredByCargo[(int)type];
+        public bool HasCompletedDestination(CityId city) => _completedDestinations.Contains(city);
 
         public MissionProgressState GetMissionState(string missionId)
         {
@@ -521,6 +673,7 @@ namespace RoadsOfThePharaohs
             next.RemainingSeconds = def.TimeLimitSeconds;
             ActiveMissionId = missionId;
             message = $"Accepted: {def.Title}";
+            NotifyChanged();
             return true;
         }
 
@@ -562,6 +715,7 @@ namespace RoadsOfThePharaohs
 
             // Check Market Procurement missions (e.g. buy Copper at Edfu)
             EvaluateProcurementOnBuy(city, type, qty);
+            NotifyChanged();
             return true;
         }
 
@@ -588,6 +742,7 @@ namespace RoadsOfThePharaohs
 
             // Check Timber & Copper Trade mission credit when selling at destination
             EvaluateDeliveryOrSale(city, type, qty, isMarketSale: true);
+            NotifyChanged();
             return true;
         }
 
@@ -616,6 +771,21 @@ namespace RoadsOfThePharaohs
                 error = "Failed to board unit into cargo hold.";
                 return false;
             }
+            NotifyChanged();
+            return true;
+        }
+
+        public bool TryTransferItem(CargoHold from, CargoHold to, CargoType type, int qty)
+        {
+            if (from == null || to == null || from == to || qty <= 0) return false;
+            if (from.GetQuantity(type) < qty || !to.CanFit(type, qty)) return false;
+            if (!from.TryRemove(type, qty)) return false;
+            if (!to.TryAdd(type, qty))
+            {
+                from.TryAdd(type, qty);
+                return false;
+            }
+            NotifyChanged();
             return true;
         }
 
@@ -640,6 +810,7 @@ namespace RoadsOfThePharaohs
                     }
                 }
             }
+            if (moved > 0) NotifyChanged();
             return moved;
         }
 
@@ -677,6 +848,7 @@ namespace RoadsOfThePharaohs
             {
                 st.DeliveredPrimary += delivered;
                 TotalDeliveredUnits += delivered;
+                _deliveredByCargo[(int)def.PrimaryCargo] += delivered;
             }
 
             if (def.SecondaryCargo.HasValue && def.SecondaryTargetQty > 0)
@@ -687,6 +859,7 @@ namespace RoadsOfThePharaohs
                 {
                     st.DeliveredSecondary += secDel;
                     TotalDeliveredUnits += secDel;
+                    _deliveredByCargo[(int)def.SecondaryCargo.Value] += secDel;
                     delivered += secDel;
                 }
             }
@@ -704,6 +877,7 @@ namespace RoadsOfThePharaohs
             {
                 note = $"Delivered {delivered} units ({st.DeliveredPrimary}/{def.PrimaryTargetQty}).";
             }
+            if (delivered > 0 || missionCompletedNow) NotifyChanged();
             return delivered;
         }
 
@@ -714,6 +888,7 @@ namespace RoadsOfThePharaohs
             if (def == null || st == null || st.Status != MissionStatus.Active) return false;
             if (def.DestinationCity != harborCity || st.HarborArrived) return false;
             st.HarborArrived = true;
+            NotifyChanged();
             return true;
         }
 
@@ -728,6 +903,7 @@ namespace RoadsOfThePharaohs
             if (st.RemainingSeconds <= 0f)
             {
                 st.Status = MissionStatus.Failed;
+                NotifyChanged();
                 return true; // expired just now
             }
             return false;
@@ -779,11 +955,15 @@ namespace RoadsOfThePharaohs
 
             if (type == def.PrimaryCargo)
             {
+                int prev = st.DeliveredPrimary;
                 st.DeliveredPrimary = Math.Min(def.PrimaryTargetQty, st.DeliveredPrimary + qty);
+                if (isMarketSale) _deliveredByCargo[(int)type] += (st.DeliveredPrimary - prev);
             }
             else if (def.SecondaryCargo.HasValue && type == def.SecondaryCargo.Value)
             {
+                int prev = st.DeliveredSecondary;
                 st.DeliveredSecondary = Math.Min(def.SecondaryTargetQty, st.DeliveredSecondary + qty);
+                if (isMarketSale) _deliveredByCargo[(int)type] += (st.DeliveredSecondary - prev);
             }
             CheckAndCompleteActiveMission();
         }
@@ -799,6 +979,7 @@ namespace RoadsOfThePharaohs
             if (!primaryDone || !secondaryDone) return false;
 
             st.Status = MissionStatus.Completed;
+            _completedDestinations.Add(def.DestinationCity);
             if (!st.RewardPaid && _paidMissionRewards.Add(def.Id))
             {
                 st.RewardPaid = true;
@@ -806,6 +987,297 @@ namespace RoadsOfThePharaohs
                 TotalEarnedDeben += def.RewardDeben;
             }
             return true;
+        }
+
+        public ObjectiveStepInfo GetActiveObjectiveStep(CityId currentCity)
+        {
+            bool allDone = CompletedMissionCount >= MissionBoardCatalog.All.Count;
+            var def = ActiveMissionDef;
+            var st = ActiveMissionState;
+
+            if (def == null || st == null || st.Status == MissionStatus.Completed)
+            {
+                string idleText = allDone
+                    ? "All 6 royal contracts complete! Sail or trade freely across Egypt."
+                    : "All clear! Visit any Golden Pillar Mission Board or tap MISSIONS.";
+                return new ObjectiveStepInfo(
+                    hasActiveMission: false,
+                    allMissionsCompleted: allDone,
+                    missionId: string.Empty,
+                    missionTitle: allDone ? "Grand Merchant of the Nile" : "No Active Contract",
+                    routeLabel: KingdomCatalog.GetCity(currentCity).DisplayName.ToUpperInvariant(),
+                    stepText: idleText,
+                    currentProgress: CompletedMissionCount,
+                    targetProgress: MissionBoardCatalog.All.Count,
+                    secondaryProgressText: string.Empty,
+                    rewardDeben: 0,
+                    remainingSeconds: 0f,
+                    isTimed: false,
+                    isFailed: false,
+                    targetCity: currentCity,
+                    targetStation: ObjectiveStationTarget.MissionBoard);
+            }
+
+            string origName = KingdomCatalog.GetCity(def.OriginCity).DisplayName;
+            string destName = KingdomCatalog.GetCity(def.DestinationCity).DisplayName;
+            string routeLabel = $"{origName.ToUpperInvariant()} -> {destName.ToUpperInvariant()}";
+
+            if (st.Status == MissionStatus.Failed)
+            {
+                return new ObjectiveStepInfo(
+                    hasActiveMission: true,
+                    allMissionsCompleted: false,
+                    missionId: def.Id,
+                    missionTitle: def.Title,
+                    routeLabel: routeLabel,
+                    stepText: $"Contract expired! Open {origName} or {destName} Mission Board to retry.",
+                    currentProgress: st.DeliveredPrimary,
+                    targetProgress: def.PrimaryTargetQty,
+                    secondaryProgressText: string.Empty,
+                    rewardDeben: def.RewardDeben,
+                    remainingSeconds: 0f,
+                    isTimed: def.TimeLimitSeconds > 0f,
+                    isFailed: true,
+                    targetCity: currentCity,
+                    targetStation: ObjectiveStationTarget.MissionBoard);
+            }
+
+            string pName = KingdomCatalog.GetCargoInfo(def.PrimaryCargo).DisplayName;
+            int remPrimary = Math.Max(0, def.PrimaryTargetQty - st.DeliveredPrimary);
+            int ownedPrimary = GetTotalOwnedCount(def.PrimaryCargo);
+            int remSec = def.SecondaryCargo.HasValue ? Math.Max(0, def.SecondaryTargetQty - st.DeliveredSecondary) : 0;
+            int ownedSec = def.SecondaryCargo.HasValue ? GetTotalOwnedCount(def.SecondaryCargo.Value) : 0;
+
+            string secText = string.Empty;
+            if (def.SecondaryCargo.HasValue)
+            {
+                string sName = KingdomCatalog.GetCargoInfo(def.SecondaryCargo.Value).DisplayName;
+                secText = $"Copper/Sec: {st.DeliveredSecondary}/{def.SecondaryTargetQty} {sName} (Aboard: {ownedSec})";
+            }
+
+            CityId targetCity = def.DestinationCity;
+            ObjectiveStationTarget targetStation = ObjectiveStationTarget.WarehouseDelivery;
+            string stepText;
+            int curProg = st.DeliveredPrimary;
+            int maxProg = def.PrimaryTargetQty;
+
+            if (def.Type == MissionType.MarketProcurement)
+            {
+                targetCity = def.DestinationCity;
+                targetStation = ObjectiveStationTarget.CityMarket;
+                stepText = $"Visit {destName} Market and purchase {remPrimary} {pName}.";
+            }
+            else if (remPrimary > 0 && ownedPrimary < remPrimary)
+            {
+                targetCity = def.OriginCity;
+                int needBuy = remPrimary - ownedPrimary;
+                switch (def.Type)
+                {
+                    case MissionType.LivestockTransport:
+                        targetStation = ObjectiveStationTarget.LivestockPen;
+                        stepText = $"Collect {needBuy} Livestock at {origName} Pen onto Ox-Cart.";
+                        break;
+                    case MissionType.MilitaryReinforcement:
+                        targetStation = ObjectiveStationTarget.MilitaryPost;
+                        stepText = $"Muster {needBuy} Soldiers at {origName} Barracks onto Cart/Boat.";
+                        break;
+                    default:
+                        targetStation = ObjectiveStationTarget.CityMarket;
+                        stepText = $"Acquire {needBuy} more {pName} at {origName} Market.";
+                        break;
+                }
+                curProg = Math.Min(def.PrimaryTargetQty, st.DeliveredPrimary + ownedPrimary);
+            }
+            else if (remSec > 0 && ownedSec < remSec)
+            {
+                targetCity = def.OriginCity;
+                targetStation = ObjectiveStationTarget.CityMarket;
+                string sName = KingdomCatalog.GetCargoInfo(def.SecondaryCargo.Value).DisplayName;
+                stepText = $"Buy {remSec - ownedSec} {sName} at {origName} Market.";
+                curProg = Math.Min(def.SecondaryTargetQty, st.DeliveredSecondary + ownedSec);
+                maxProg = def.SecondaryTargetQty;
+            }
+            else
+            {
+                targetCity = def.DestinationCity;
+                switch (def.Type)
+                {
+                    case MissionType.LivestockTransport:
+                        targetStation = ObjectiveStationTarget.LivestockPen;
+                        stepText = $"Deliver {remPrimary} Livestock to {destName} Livestock Yard.";
+                        break;
+                    case MissionType.MilitaryReinforcement:
+                        targetStation = ObjectiveStationTarget.MilitaryPost;
+                        stepText = $"Deploy {remPrimary} Soldiers at {destName} Garrison.";
+                        break;
+                    case MissionType.TimberCopperTrade:
+                        targetStation = ObjectiveStationTarget.CityMarket;
+                        stepText = $"Sell {remPrimary} {pName} & {remSec} Copper at {destName} Market.";
+                        break;
+                    default:
+                        targetStation = ObjectiveStationTarget.WarehouseDelivery;
+                        stepText = $"Deliver {remPrimary} {pName} to {destName} Warehouse.";
+                        break;
+                }
+            }
+
+            return new ObjectiveStepInfo(
+                hasActiveMission: true,
+                allMissionsCompleted: allDone,
+                missionId: def.Id,
+                missionTitle: def.Title,
+                routeLabel: routeLabel,
+                stepText: stepText,
+                currentProgress: curProg,
+                targetProgress: maxProg,
+                secondaryProgressText: secText,
+                rewardDeben: def.RewardDeben,
+                remainingSeconds: st.RemainingSeconds,
+                isTimed: def.TimeLimitSeconds > 0f,
+                isFailed: false,
+                targetCity: targetCity,
+                targetStation: targetStation);
+        }
+
+        public SessionSnapshot ExportSnapshot(
+            float px = 0f, float py = 0f, float pz = 0f, float pyaw = 0f,
+            float cx = 0f, float cy = 0f, float cz = 0f, float cyaw = 0f,
+            float bx = 0f, float by = 0f, float bz = 0f, float byaw = 0f)
+        {
+            var snap = new SessionSnapshot
+            {
+                MoneyDeben = MoneyDeben,
+                TotalSpentDeben = TotalSpentDeben,
+                TotalEarnedDeben = TotalEarnedDeben,
+                TotalDeliveredUnits = TotalDeliveredUnits,
+                TotalSoldUnits = TotalSoldUnits,
+                ActiveMissionId = ActiveMissionId ?? string.Empty,
+                PlayerX = px, PlayerY = py, PlayerZ = pz, PlayerYaw = pyaw,
+                CartX = cx, CartY = cy, CartZ = cz, CartYaw = cyaw,
+                BoatX = bx, BoatY = by, BoatZ = bz, BoatYaw = byaw
+            };
+
+            for (int i = 0; i < 5; i++)
+            {
+                var c = (CargoType)i;
+                snap.SatchelCounts[i] = Satchel.GetQuantity(c);
+                snap.CartCounts[i] = CartHold.GetQuantity(c);
+                snap.BoatCounts[i] = BoatHold.GetQuantity(c);
+                snap.DeliveredByCargo[i] = _deliveredByCargo[i];
+            }
+
+            int mask = 0;
+            foreach (var city in _completedDestinations) mask |= (1 << (int)city);
+            snap.CompletedDestinationMask = mask;
+
+            int count = MissionBoardCatalog.All.Count;
+            snap.MissionIds = new string[count];
+            snap.MissionStatuses = new int[count];
+            snap.MissionRemainingSeconds = new float[count];
+            snap.MissionDeliveredPrimary = new int[count];
+            snap.MissionDeliveredSecondary = new int[count];
+            snap.MissionHarborArrived = new bool[count];
+            snap.MissionRewardPaid = new bool[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                var def = MissionBoardCatalog.All[i];
+                var st = _missionStates[def.Id];
+                snap.MissionIds[i] = def.Id;
+                snap.MissionStatuses[i] = (int)st.Status;
+                snap.MissionRemainingSeconds[i] = st.RemainingSeconds;
+                snap.MissionDeliveredPrimary[i] = st.DeliveredPrimary;
+                snap.MissionDeliveredSecondary[i] = st.DeliveredSecondary;
+                snap.MissionHarborArrived[i] = st.HarborArrived;
+                snap.MissionRewardPaid[i] = st.RewardPaid;
+            }
+            return snap;
+        }
+
+        public bool RestoreFromSnapshot(SessionSnapshot snap)
+        {
+            if (snap == null) return false;
+
+            MoneyDeben = Math.Max(0, snap.MoneyDeben);
+            TotalSpentDeben = Math.Max(0, snap.TotalSpentDeben);
+            TotalEarnedDeben = Math.Max(0, snap.TotalEarnedDeben);
+            TotalDeliveredUnits = Math.Max(0, snap.TotalDeliveredUnits);
+            TotalSoldUnits = Math.Max(0, snap.TotalSoldUnits);
+
+            Satchel.Clear();
+            CartHold.Clear();
+            BoatHold.Clear();
+            Array.Clear(_deliveredByCargo, 0, _deliveredByCargo.Length);
+            _completedDestinations.Clear();
+            _paidMissionRewards.Clear();
+
+            for (int i = 0; i < 5; i++)
+            {
+                var cargo = (CargoType)i;
+                if (snap.SatchelCounts != null && i < snap.SatchelCounts.Length && snap.SatchelCounts[i] > 0)
+                    Satchel.TryAdd(cargo, snap.SatchelCounts[i]);
+                if (snap.CartCounts != null && i < snap.CartCounts.Length && snap.CartCounts[i] > 0)
+                    CartHold.TryAdd(cargo, snap.CartCounts[i]);
+                if (snap.BoatCounts != null && i < snap.BoatCounts.Length && snap.BoatCounts[i] > 0)
+                    BoatHold.TryAdd(cargo, snap.BoatCounts[i]);
+                if (snap.DeliveredByCargo != null && i < snap.DeliveredByCargo.Length && snap.DeliveredByCargo[i] > 0)
+                    _deliveredByCargo[i] = snap.DeliveredByCargo[i];
+            }
+
+            foreach (var city in KingdomCatalog.AllCities)
+            {
+                if ((snap.CompletedDestinationMask & (1 << (int)city.Id)) != 0)
+                {
+                    _completedDestinations.Add(city.Id);
+                }
+            }
+
+            foreach (var def in MissionBoardCatalog.All)
+            {
+                if (_missionStates.TryGetValue(def.Id, out var existing)) existing.Reset(def);
+                else _missionStates[def.Id] = new MissionProgressState(def);
+            }
+
+            if (snap.MissionIds != null)
+            {
+                for (int i = 0; i < snap.MissionIds.Length; i++)
+                {
+                    string id = snap.MissionIds[i];
+                    if (string.IsNullOrEmpty(id) || !_missionStates.TryGetValue(id, out var st)) continue;
+                    if (snap.MissionStatuses != null && i < snap.MissionStatuses.Length)
+                        st.Status = (MissionStatus)snap.MissionStatuses[i];
+                    if (snap.MissionRemainingSeconds != null && i < snap.MissionRemainingSeconds.Length)
+                        st.RemainingSeconds = snap.MissionRemainingSeconds[i];
+                    if (snap.MissionDeliveredPrimary != null && i < snap.MissionDeliveredPrimary.Length)
+                        st.DeliveredPrimary = snap.MissionDeliveredPrimary[i];
+                    if (snap.MissionDeliveredSecondary != null && i < snap.MissionDeliveredSecondary.Length)
+                        st.DeliveredSecondary = snap.MissionDeliveredSecondary[i];
+                    if (snap.MissionHarborArrived != null && i < snap.MissionHarborArrived.Length)
+                        st.HarborArrived = snap.MissionHarborArrived[i];
+                    if (snap.MissionRewardPaid != null && i < snap.MissionRewardPaid.Length)
+                    {
+                        st.RewardPaid = snap.MissionRewardPaid[i];
+                        if (st.RewardPaid) _paidMissionRewards.Add(id);
+                    }
+                    if (st.Status == MissionStatus.Completed)
+                    {
+                        _completedDestinations.Add(MissionBoardCatalog.GetById(id).DestinationCity);
+                    }
+                }
+            }
+
+            ActiveMissionId = !string.IsNullOrEmpty(snap.ActiveMissionId) && _missionStates.ContainsKey(snap.ActiveMissionId)
+                ? snap.ActiveMissionId
+                : string.Empty;
+
+            NotifyChanged();
+            return true;
+        }
+
+        private void NotifyChanged()
+        {
+            StateVersion++;
+            OnStateChanged?.Invoke();
         }
     }
 }

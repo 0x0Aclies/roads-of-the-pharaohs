@@ -30,6 +30,10 @@ namespace RoadsOfThePharaohs
         private float _boatTimer;
         private bool _altToggle;
 
+        private float _masterVol = 0.85f;
+        private float _musicVol = 0.65f;
+        private float _sfxVol = 0.85f;
+
         public bool IsMuted { get; private set; }
         public int LoadedClipsCount { get; private set; }
 
@@ -70,10 +74,24 @@ namespace RoadsOfThePharaohs
             Debug.Log($"[RoadsOfThePharaohsAudio] Loaded {LoadedClipsCount} curated CC0 audio clips.");
         }
 
+        public void ApplySettings(GameSettingsData settings)
+        {
+            if (settings == null) return;
+            _masterVol = settings.MasterVolume;
+            _musicVol = settings.MusicVolume;
+            _sfxVol = settings.SfxVolume;
+
+            AudioListener.volume = IsMuted ? 0f : _masterVol;
+            if (_musicSource != null) _musicSource.volume = 0.24f * _musicVol;
+            if (_windSource != null) _windSource.volume = 0.13f * _sfxVol;
+            if (_sfxSource != null) _sfxSource.volume = 0.78f * _sfxVol;
+            if (_foleySource != null) _foleySource.volume = 0.60f * _sfxVol;
+        }
+
         public void ToggleMute()
         {
             IsMuted = !IsMuted;
-            AudioListener.volume = IsMuted ? 0f : 1f;
+            AudioListener.volume = IsMuted ? 0f : _masterVol;
             PlayUiClick();
         }
 
@@ -85,7 +103,7 @@ namespace RoadsOfThePharaohs
             {
                 float distRiver = pos.x < 42f ? (42f - pos.x) : (pos.x > 98f ? (pos.x - 98f) : 0f);
                 float f = 1f - Mathf.Clamp01(distRiver / 55f);
-                float target = mode == TransportMode.SailingBoat ? 0.26f : Mathf.Lerp(0.02f, 0.22f, f);
+                float target = (mode == TransportMode.SailingBoat ? 0.26f : Mathf.Lerp(0.02f, 0.22f, f)) * _sfxVol;
                 _waterSource.volume = Mathf.Lerp(_waterSource.volume, target, 1f - Mathf.Exp(-4f * dt));
             }
 
@@ -94,7 +112,8 @@ namespace RoadsOfThePharaohs
                 var nearest = KingdomCatalog.GetNearestCityByZ(pos.z);
                 float dz = Mathf.Abs(pos.z - KingdomCatalog.GetCity(nearest).CenterZ);
                 float townF = 1f - Mathf.Clamp01(dz / 48f);
-                _bazaarSource.volume = Mathf.Lerp(_bazaarSource.volume, Mathf.Lerp(0.01f, 0.13f, townF), 1f - Mathf.Exp(-4f * dt));
+                float target = Mathf.Lerp(0.01f, 0.13f, townF) * _sfxVol;
+                _bazaarSource.volume = Mathf.Lerp(_bazaarSource.volume, target, 1f - Mathf.Exp(-4f * dt));
             }
 
             switch (mode)
@@ -144,7 +163,9 @@ namespace RoadsOfThePharaohs
 
         public void PlayCoins() => PlayOneShot(_coinsClip, 0.60f, 0.96f, 1.04f);
         public void PlayCargoTransfer() => PlayOneShot(_cargoClip, 0.58f, 0.94f, 1.06f);
+        public void PlayMountVehicle() => PlayOneShot(_cargoClip, 0.44f, 1.08f, 1.14f);
         public void PlayUiClick() => PlayOneShot(_uiClickClip, 0.35f, 0.98f, 1.02f);
+        public void PlayWarning() => PlayOneShot(_uiClickClip, 0.48f, 0.74f, 0.80f);
         public void PlayArrivalConfirm() => PlayOneShot(_confirmOrderClip, 0.64f, 1f, 1f);
         public void PlayMissionComplete() => PlayOneShot(_missionCompleteClip, 0.72f, 1f, 1f);
 
