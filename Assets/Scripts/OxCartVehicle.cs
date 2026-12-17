@@ -24,9 +24,9 @@ namespace RoadsOfThePharaohs
         private bool _isOccupied;
 
         public Action OnInteractRequested;
-        public float MaxForwardSpeed = 14.0f;
-        public float MaxReverseSpeed = 4.8f;
-        public float Acceleration = 12.0f;
+        public float MaxForwardSpeed = 9.8f;
+        public float MaxReverseSpeed = 3.36f;
+        public float Acceleration = 8.4f;
         public float BrakeDeceleration = 18.0f;
         public float CoastDrag = 4.5f;
         public float SteerRateDeg = 84f;

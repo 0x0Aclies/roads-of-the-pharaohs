@@ -1,0 +1,35 @@
+Roads of the Pharaohs (CSC-317) — Card Artwork Provenance & Licenses
+=======================================================================
+
+All card illustrations are stored locally under Assets/Resources/CardArt/ with zero
+runtime network requests or external URLs.
+
+1. Original AI-Generated Bronze Age Egyptian Illustrations (Nano Banana):
+   Created specifically for this academic CSC-317 project (14 images):
+   - Merchants/merchant_grain.png (512x512)
+   - Merchants/merchant_livestock.png (512x512)
+   - Merchants/merchant_timber_copper.png (512x512)
+   - Merchants/merchant_general.png (512x512)
+   - Cities/city_thebes.png (512x320)
+   - Cities/city_abydos.png (512x320)
+   - Cities/city_edfu.png (512x320)
+   - Cities/city_memphis.png (512x320)
+   - Missions/mission_grain_delivery.png (512x320)
+   - Missions/mission_livestock_transport.png (512x320)
+   - Missions/mission_timber_copper.png (512x320)
+   - Missions/mission_market_procurement.png (512x320)
+   - Cargo/cargo_grain.png (256x256)
+   - Cargo/cargo_copper.png (256x256)
+
+2. High-Resolution Detail Crops Derived from the Same Original Illustrations:
+   Extracted cleanly at target UI card resolution (4 images):
+   - Missions/mission_urgent_delivery.png (512x320 — Nile sailing harbor detail)
+   - Cargo/cargo_timber.png (256x256 — lashed cedar timber detail)
+   - Cargo/cargo_goats.png (256x256 — domestic Egyptian goats detail)
+   - Cargo/cargo_cattle.png (256x256 — horned Egyptian cattle detail)
+
+3. Offline Unity In-Engine 3D Prefab Diorama Renders:
+   Rendered offline inside Unity Editor from the project's bundled CC0 3D prefabs
+   (Quaternius, KayKit, and Kenney assets already attributed in the project) (2 images):
+   - Missions/mission_military_reinforcement.png (512x320 — Felucca troop transport)
+   - Cargo/cargo_military.png (256x256 — Shield, sword, staff, and supply crate)

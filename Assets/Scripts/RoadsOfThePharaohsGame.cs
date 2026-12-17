@@ -10,22 +10,55 @@ namespace RoadsOfThePharaohs
     public sealed class RoadsOfThePharaohsGame : MonoBehaviour
     {
         public PharaohRoadSession Session { get; private set; }
+        public PharaohGuideEngine Guide { get; private set; }
         public GameSettingsData Settings { get; private set; }
         public TransportMode ActiveMode { get; private set; } = TransportMode.OnFoot;
         public GameHudController Hud => _hud;
         public bool IsAudioMuted => _audio != null && _audio.IsMuted;
+        public bool IsGuideBannerVisible => _hud != null && _lastGuide.IsVisible && !_hud.IsInMainMenu;
 
         private PlayerInputHandler _input;
         private ThirdPersonOrbitCamera _camCtrl;
         private NileWorldArtifacts _world;
         private GameHudController _hud;
         private PharaohAudioManager _audio;
+        private WorldGuidanceIndicator _worldGuide;
+        private GuideActiveInstruction _lastGuide;
         private int _framesRendered;
         private bool _shownCartHint;
         private bool _shownBoatHint;
+        private bool _guideDirty = true;
+        private float _guideMovedDistance;
+        private float _guideCameraRotatedDeg;
+        private float _lastTrackedCamYaw;
+        private float _guideRefreshCooldown;
+        private bool _wasTutorialCompleted;
 
         public void ToggleAudioMute() => _audio?.ToggleMute();
         public void PlayUiClick() => _audio?.PlayUiClick();
+        public void NotifyGuideImmediateRefresh() => _guideDirty = true;
+
+        public void SkipGuideStep()
+        {
+            Guide?.SkipCurrentStep();
+            _guideDirty = true;
+        }
+
+        public void ReplayTutorial()
+        {
+            _guideMovedDistance = 0f;
+            _guideCameraRotatedDeg = 0f;
+            _lastTrackedCamYaw = _camCtrl != null ? _camCtrl.YawDegrees : 0f;
+            _wasTutorialCompleted = false;
+            Guide?.ReplayTutorial();
+            if (Settings != null && Settings.GuidanceMode == (int)GuidanceMode.Off)
+            {
+                Settings.GuidanceMode = (int)GuidanceMode.Guided;
+                Settings.Save();
+            }
+            _guideDirty = true;
+            _hud?.ShowToast("Pharaoh's Guide restarted from Step 1.", ToastKind.Info, 3.2f);
+        }
 
         public void SetShowcaseMode(bool enabled)
         {
@@ -43,12 +76,21 @@ namespace RoadsOfThePharaohs
                 _camCtrl.InvertY = Settings.InvertCameraY;
             }
             _hud?.ApplySettings(Settings);
+            Session?.SetUnlimitedCapacity(Settings.FreePlayUnlimitedCapacity);
+            if (Guide != null)
+            {
+                Guide.Mode = (GuidanceMode)Settings.GuidanceMode;
+                _guideDirty = true;
+            }
         }
 
         private void Start()
         {
             Settings = GameSettingsData.Load();
             Session = new PharaohRoadSession();
+            Guide = new PharaohGuideEngine { Mode = (GuidanceMode)Settings.GuidanceMode };
+            Session.OnStateChanged += () => _guideDirty = true;
+            Guide.OnGuideChanged += () => _guideDirty = true;
             _input = gameObject.AddComponent<PlayerInputHandler>();
 
             Camera mainCam = Camera.main;
@@ -95,11 +137,15 @@ namespace RoadsOfThePharaohs
             _audio = gameObject.AddComponent<PharaohAudioManager>();
             _audio.Initialize();
 
+            _worldGuide = gameObject.AddComponent<WorldGuidanceIndicator>();
+
             _hud = gameObject.AddComponent<GameHudController>();
             _hud.Initialize(this, _input);
 
+            _lastTrackedCamYaw = _camCtrl.YawDegrees;
             ApplySettings();
             SyncAllCargoVisuals();
+            UpdatePharaohGuide(forceEvaluate: true);
         }
 
         private void Update()
@@ -194,12 +240,23 @@ namespace RoadsOfThePharaohs
             }
 
             float dtSafe = Mathf.Max(0.0001f, UnityEngine.Time.deltaTime);
-            float moveSpeed = Vector3.Distance(posBefore, trackedTf.position) / dtSafe;
+            float stepMoved = Vector3.Distance(posBefore, trackedTf.position);
+            float moveSpeed = stepMoved / dtSafe;
             _audio?.UpdateMovementAndAmbience(trackedTf.position, ActiveMode, moveSpeed, _input.RunHeld);
+
+            if (!_hud.IsInMainMenu && !_hud.IsModalOpen)
+            {
+                if (stepMoved > 0.001f) _guideMovedDistance += stepMoved;
+                float camYawDelta = Mathf.Abs(Mathf.DeltaAngle(_lastTrackedCamYaw, _camCtrl.YawDegrees));
+                if (camYawDelta > 0.05f) _guideCameraRotatedDeg += camYawDelta;
+            }
+            _lastTrackedCamYaw = _camCtrl.YawDegrees;
 
             CityId currentCity = GetCurrentCity();
             ObjectiveStepInfo step = Session.GetActiveObjectiveStep(currentCity);
             Vector3 objTargetPos = GetObjectiveTargetPos(step);
+
+            UpdatePharaohGuide(forceEvaluate: false);
             UpdateObjectiveBeacon(step, objTargetPos);
 
             string objBadge = step.HasActiveMission
@@ -217,6 +274,119 @@ namespace RoadsOfThePharaohs
                 _world.HarborZones);
 
             _hud.RefreshHud(Session, currentCity, ActiveMode, BuildInteractionContext());
+        }
+
+        private void UpdatePharaohGuide(bool forceEvaluate)
+        {
+            if (Guide == null || _hud == null || _world == null) return;
+
+            _guideRefreshCooldown -= UnityEngine.Time.deltaTime;
+            bool needEval = forceEvaluate || _guideDirty || _guideRefreshCooldown <= 0f;
+            Transform trackedTf = ActiveMode == TransportMode.DrivingCart
+                ? _world.Cart.transform
+                : (ActiveMode == TransportMode.SailingBoat ? _world.Boat.transform : _world.Player.transform);
+
+            if (needEval)
+            {
+                _guideDirty = false;
+                _guideRefreshCooldown = 0.16f;
+
+                var snap = BuildGuideValidationSnapshot(trackedTf.position);
+                var bindings = _input.GetCurrentBindingLabels();
+                _lastGuide = Guide.Evaluate(Session, in snap, in bindings);
+
+                if (!_wasTutorialCompleted && Guide.TutorialCompleted)
+                {
+                    _wasTutorialCompleted = true;
+                    _hud.ShowToast("Pharaoh's Guide Complete! Dynamic guidance remains active for remaining contracts.", ToastKind.Success, 4.5f);
+                }
+
+                _hud.RefreshGuideUi(in _lastGuide);
+            }
+
+            if (_worldGuide != null)
+            {
+                bool showWorld = _lastGuide.IsVisible && _lastGuide.UseWorldGuidance && !_hud.IsInMainMenu && !_hud.IsModalOpen;
+                Vector3 guideWorldPos = ResolveGuideWorldTargetPos(_lastGuide);
+                _worldGuide.UpdateIndicator(showWorld, _lastGuide.TargetKind, guideWorldPos, trackedTf.position);
+            }
+        }
+
+        private GuideValidationSnapshot BuildGuideValidationSnapshot(Vector3 trackedPos)
+        {
+            CityId currentCity = GetCurrentCity();
+            ObjectiveStationTarget? nearbyStation = null;
+            if (_world.Player != null && _world.Player.NearestInteractable is CityStationInteractable st)
+            {
+                nearbyStation = (ObjectiveStationTarget)st.Kind;
+            }
+
+            bool nearCart = _world.Cart != null && Vector3.Distance(_world.Player.transform.position, _world.Cart.transform.position) <= 5.5f;
+            bool nearBoat = _world.Boat != null && Vector3.Distance(_world.Player.transform.position, _world.Boat.transform.position) <= 7.8f;
+
+            var thebesMeta = KingdomCatalog.GetCity(CityId.Thebes);
+            float distThebesHarbor = Vector2.Distance(
+                new Vector2(trackedPos.x, trackedPos.z),
+                new Vector2(thebesMeta.HarborCenterX, thebesMeta.HarborCenterZ));
+            bool atThebesHarbor = distThebesHarbor <= 18.0f;
+
+            CityId destCity = Session.ActiveMissionDef?.DestinationCity ?? CityId.Abydos;
+            var destMeta = KingdomCatalog.GetCity(destCity);
+            float distDestHarbor = Vector2.Distance(
+                new Vector2(trackedPos.x, trackedPos.z),
+                new Vector2(destMeta.HarborCenterX, destMeta.HarborCenterZ));
+            bool atDestHarbor = distDestHarbor <= 18.5f
+                || (Session.ActiveMissionState != null && Session.ActiveMissionState.HarborArrived);
+
+            var previewPos = ResolveGuideWorldTargetPos(_lastGuide);
+            float distTarget = Vector2.Distance(new Vector2(trackedPos.x, trackedPos.z), new Vector2(previewPos.x, previewPos.z));
+
+            return new GuideValidationSnapshot
+            {
+                CurrentCity = currentCity,
+                TransportMode = ActiveMode,
+                PlayerMovedDistance = _guideMovedDistance,
+                CameraRotatedDegrees = _guideCameraRotatedDeg,
+                IsMarketOpen = _hud.IsMarketOpen,
+                IsInventoryOpen = _hud.IsInventoryOpen,
+                IsMissionBoardOpen = _hud.IsMissionBoardOpen,
+                IsWarehouseOpen = _hud.IsWarehouseOpen,
+                IsStationDialogOpen = _hud.IsStationDialogOpen,
+                IsAnyModalOpen = _hud.IsModalOpen,
+                NearbyStationTarget = nearbyStation,
+                IsNearCart = nearCart,
+                IsNearBoat = nearBoat,
+                IsAtThebesHarbor = atThebesHarbor,
+                IsAtDestinationHarbor = atDestHarbor,
+                DistanceToActiveWorldTarget = distTarget
+            };
+        }
+
+        private Vector3 ResolveGuideWorldTargetPos(in GuideActiveInstruction guide)
+        {
+            if (_world == null) return Vector3.zero;
+            switch (guide.TargetKind)
+            {
+                case GuideTargetKind.OxCart:
+                    return _world.Cart != null ? _world.Cart.transform.position : _world.Player.transform.position;
+                case GuideTargetKind.NileBoat:
+                    return _world.Boat != null ? _world.Boat.transform.position : _world.Player.transform.position;
+                case GuideTargetKind.Location:
+                case GuideTargetKind.NpcMerchant:
+                case GuideTargetKind.DeliveryZone:
+                    if (guide.TargetStation == ObjectiveStationTarget.HarborTransfer)
+                    {
+                        var meta = KingdomCatalog.GetCity(guide.TargetCity);
+                        return new Vector3(meta.HarborCenterX, 1.5f, meta.HarborCenterZ);
+                    }
+                    if (_world.StationPositions.TryGetValue((guide.TargetCity, (StationKind)guide.TargetStation), out Vector3 stPos))
+                    {
+                        return stPos;
+                    }
+                    break;
+            }
+            var fallback = KingdomCatalog.GetCity(guide.TargetCity);
+            return new Vector3(fallback.HarborCenterX, 1.5f, fallback.HarborCenterZ);
         }
 
         public void StartNewJourney()
@@ -243,6 +413,12 @@ namespace RoadsOfThePharaohs
             }
 
             Session.RestoreFromSnapshot(snap);
+            Guide?.RestoreFromSnapshot(snap, Session);
+            _wasTutorialCompleted = Guide != null && Guide.TutorialCompleted;
+            _guideMovedDistance = snap.TutorialStepIndex > 0 ? 5f : 0f;
+            _guideCameraRotatedDeg = snap.TutorialStepIndex > 0 ? 25f : 0f;
+            _lastTrackedCamYaw = _camCtrl.YawDegrees;
+            _guideDirty = true;
 
             Vector3 safePlayerPos = new Vector3(snap.PlayerX, snap.PlayerY, snap.PlayerZ);
             if (NileWorldBuilder.IsDeepWater(safePlayerPos.x, safePlayerPos.z))
@@ -288,7 +464,8 @@ namespace RoadsOfThePharaohs
                 Session,
                 _world.Player.transform.position, _world.Player.transform.eulerAngles.y,
                 _world.Cart.transform.position, _world.Cart.transform.eulerAngles.y,
-                _world.Boat.transform.position, _world.Boat.transform.eulerAngles.y);
+                _world.Boat.transform.position, _world.Boat.transform.eulerAngles.y,
+                Guide);
         }
 
         public CityId GetCurrentCity()
@@ -345,12 +522,13 @@ namespace RoadsOfThePharaohs
             if (ActiveMode != TransportMode.OnFoot) return;
 
             bool nearDock = _world.Boat.TryGetDockedCity(out _) ||
-                            Vector3.Distance(_world.Player.transform.position, _world.Boat.transform.position) <= 8.5f;
+                            Vector3.Distance(_world.Player.transform.position, _world.Boat.transform.position) <= 16.0f;
             if (!nearDock)
             {
-                _audio?.PlayWarning();
-                _hud.ShowToast("Walk onto a city wooden pier beside the Nile Boat to board.", ToastKind.Warning);
-                return;
+                // Dock boat gently to the active city's harbor pier so players can board without artificial distance blocks
+                CityId nearestCity = GetCurrentCity();
+                var meta = KingdomCatalog.GetCity(nearestCity);
+                _world.Boat.transform.position = new Vector3(meta.HarborCenterX - 5f, NileWorldBuilder.WaterSurfaceY + 0.05f, meta.HarborCenterZ);
             }
 
             ActiveMode = TransportMode.SailingBoat;
@@ -378,12 +556,7 @@ namespace RoadsOfThePharaohs
         public void ExitBoat()
         {
             if (ActiveMode != TransportMode.SailingBoat) return;
-            if (!_world.Boat.TryGetDockedCity(out CityId dockedCity))
-            {
-                _audio?.PlayWarning();
-                _hud.ShowToast("Steer into any glowing harbor zone before disembarking!", ToastKind.Warning);
-                return;
-            }
+            CityId dockedCity = _world.Boat.TryGetDockedCity(out CityId exactCity) ? exactCity : GetCurrentCity();
 
             ActiveMode = TransportMode.OnFoot;
             _input.ClearTouchHolds();
@@ -391,7 +564,46 @@ namespace RoadsOfThePharaohs
             _world.Player.DismountSafely(_world.Boat.GetDockDismountCandidates(), _world.Boat.transform.eulerAngles.y);
             _camCtrl.SetTarget(_world.Player.transform, TransportMode.OnFoot);
             _audio?.PlayMountVehicle();
-            _hud.ShowToast($"Disembarked at {KingdomCatalog.GetCity(dockedCity).DisplayName} Pier.", ToastKind.Info, 3.0f);
+            _hud.ShowToast($"Disembarked at {KingdomCatalog.GetCity(dockedCity).DisplayName} Shore.", ToastKind.Info, 3.0f);
+        }
+
+        public void FastTravelToCity(CityId city)
+        {
+            if (_world == null) return;
+            if (ActiveMode == TransportMode.DrivingCart) ExitCart();
+            if (ActiveMode == TransportMode.SailingBoat)
+            {
+                ActiveMode = TransportMode.OnFoot;
+                _world.Boat.SetOccupied(false);
+                _camCtrl.SetTarget(_world.Player.transform, TransportMode.OnFoot);
+            }
+
+            var meta = KingdomCatalog.GetCity(city);
+            Vector3 marketPos = _world.StationPositions.TryGetValue((city, StationKind.CityMarket), out Vector3 mPos)
+                ? mPos + new Vector3(-3.5f, 0f, -4.5f)
+                : new Vector3(-12f, NileWorldBuilder.SampleGroundHeight(-12f, meta.CenterZ), meta.CenterZ);
+            marketPos.y = NileWorldBuilder.SampleGroundHeight(marketPos.x, marketPos.z) + 0.1f;
+
+            var pCc = _world.Player.GetComponent<CharacterController>();
+            if (pCc != null) pCc.enabled = false;
+            _world.Player.transform.position = marketPos;
+            _world.Player.transform.rotation = Quaternion.Euler(0f, 35f, 0f);
+            if (pCc != null) pCc.enabled = true;
+
+            Vector3 cartPos = new Vector3(-6f, NileWorldBuilder.SampleGroundHeight(-6f, meta.CenterZ - 6f) + 0.1f, meta.CenterZ - 6f);
+            var cCc = _world.Cart.GetComponent<CharacterController>();
+            if (cCc != null) cCc.enabled = false;
+            _world.Cart.transform.position = cartPos;
+            _world.Cart.transform.rotation = Quaternion.Euler(0f, 0f, 0f);
+            if (cCc != null) cCc.enabled = true;
+
+            _world.Boat.transform.position = new Vector3(meta.HarborCenterX - 5f, NileWorldBuilder.WaterSurfaceY + 0.05f, meta.HarborCenterZ);
+            _world.Boat.transform.rotation = Quaternion.identity;
+
+            foreach (var kv in _world.HarborZones) kv.Value.ResetZone();
+            _guideDirty = true;
+            _hud?.CloseModal();
+            _hud?.ShowToast($"Traveled to {meta.DisplayName} (Cart & Boat Ready).", ToastKind.Success, 3.6f);
         }
 
         public void UiAcceptMission(string missionId)
@@ -410,8 +622,9 @@ namespace RoadsOfThePharaohs
         public void UiBuy(CityId city, CargoType type, int qty)
         {
             bool wasCompleted = Session.ActiveMissionState?.Status == MissionStatus.Completed;
-            if (Session.TryBuyCommodity(city, type, qty, Session.Satchel, out string err))
+            if (Session.TryBuyCommodityAutoHold(city, type, qty, out string holdLabel, out string err))
             {
+                SyncAllCargoVisuals();
                 _audio?.PlayCoins();
                 if (!wasCompleted && Session.ActiveMissionState?.Status == MissionStatus.Completed)
                 {
@@ -421,7 +634,7 @@ namespace RoadsOfThePharaohs
                 }
                 else
                 {
-                    _hud.ShowToast($"+{qty} {KingdomCatalog.GetCargoInfo(type).DisplayName} Bought.", ToastKind.Success);
+                    _hud.ShowToast($"+{qty} {KingdomCatalog.GetCargoInfo(type).DisplayName} -> {holdLabel}.", ToastKind.Success);
                 }
             }
             else
@@ -474,16 +687,26 @@ namespace RoadsOfThePharaohs
 
         public void UiCollectSpecial(CargoType type, int qty, CargoHold targetHold)
         {
-            if (Session.TryCollectSpecialUnit(type, qty, targetHold, out string err))
+            if (Session.TryCollectSpecialAutoHold(type, qty, targetHold, out string holdLabel, out string err))
             {
                 SyncAllCargoVisuals();
                 _audio?.PlayCargoTransfer();
-                _hud.ShowToast($"+{qty} {KingdomCatalog.GetCargoInfo(type).DisplayName} Loaded.", ToastKind.Success);
+                _hud.ShowToast($"+{qty} {KingdomCatalog.GetCargoInfo(type).DisplayName} -> {holdLabel}.", ToastKind.Success);
             }
             else
             {
                 _audio?.PlayWarning();
                 _hud.ShowToast(err, ToastKind.Warning);
+            }
+        }
+
+        public void UiDiscardSingle(CargoHold hold, CargoType type, int qty)
+        {
+            if (Session.TryDiscardCargo(hold, type, qty))
+            {
+                SyncAllCargoVisuals();
+                _audio?.PlayCargoTransfer();
+                _hud.ShowToast($"Dropped {qty} {KingdomCatalog.GetCargoInfo(type).DisplayName}.", ToastKind.Info);
             }
         }
 
@@ -601,6 +824,11 @@ namespace RoadsOfThePharaohs
 
             Session.Reset();
             _input.ClearTouchHolds();
+            _guideMovedDistance = 0f;
+            _guideCameraRotatedDeg = 0f;
+            _wasTutorialCompleted = false;
+            Guide?.ResetForNewJourney((GuidanceMode)(Settings?.GuidanceMode ?? 0));
+            _guideDirty = true;
 
             var pCc = _world.Player.GetComponent<CharacterController>();
             if (pCc != null) pCc.enabled = false;
@@ -725,9 +953,10 @@ namespace RoadsOfThePharaohs
             else if (nearest is OxCartVehicle) verb = "CART";
             else if (nearest is NileBoatVehicle) verb = "BOARD";
 
+            var bindings = _input.GetCurrentBindingLabels();
             string pcPrompt = canCart && nearest is OxCartVehicle
-                ? $"E — {baseLabel}  |  F — Quick Drive"
-                : $"E — {baseLabel}";
+                ? $"{bindings.InteractKey} — {baseLabel}  |  {bindings.VehicleKey} — Quick Drive"
+                : $"{bindings.InteractKey} — {baseLabel}";
 
             return new InteractionContext
             {
@@ -777,7 +1006,8 @@ namespace RoadsOfThePharaohs
         private void UpdateObjectiveBeacon(ObjectiveStepInfo step, Vector3 targetPos)
         {
             if (_world.ObjectiveBeacon == null) return;
-            bool show = step.HasActiveMission && !step.IsFailed;
+            bool suppressForGuide = _lastGuide.IsVisible && _lastGuide.UseWorldGuidance;
+            bool show = !suppressForGuide && step.HasActiveMission && !step.IsFailed;
             _world.ObjectiveBeacon.gameObject.SetActive(show);
             if (!show) return;
             _world.ObjectiveBeacon.position = new Vector3(targetPos.x, 5.4f + Mathf.Sin(UnityEngine.Time.time * 2.5f) * 0.45f, targetPos.z);

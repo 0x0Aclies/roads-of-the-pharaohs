@@ -54,6 +54,8 @@ Every cargo category renders distinct 3D visuals aboard the cart and boat matchi
 ---
 
 ## Documentation Suite
+- [PHARAOHS_GUIDE_DOCUMENTATION.md](PHARAOHS_GUIDE_DOCUMENTATION.md) — Pharaoh's Guide interactive 12-step tutorial, spotlight, world guidance, modes & verification
+- [VISUAL_ASSET_IMPLEMENTATION_REPORT.md](VISUAL_ASSET_IMPLEMENTATION_REPORT.md) — 20 Bronze Age card illustrations, catalog mappings & Android optimization
 - [UX_AUDIT.md](UX_AUDIT.md) — Phase A UX audit & before-capture findings
 - [UX_IMPLEMENTATION_REPORT.md](UX_IMPLEMENTATION_REPORT.md) — Complete UX overhaul summary & verification evidence
 - [STUDENT_GUIDE.md](STUDENT_GUIDE.md) — Plain-language gameplay, graphics & UX architecture walkthrough for professor Q&A
@@ -61,10 +63,11 @@ Every cargo category renders distinct 3D visuals aboard the cart and boat matchi
 - [DEMO_VIDEO_SCRIPT.md](DEMO_VIDEO_SCRIPT.md) — 3–4 minute presentation & live demo script
 - [TEAM_CONTRIBUTIONS_TEMPLATE.md](TEAM_CONTRIBUTIONS_TEMPLATE.md) — Team roster & contribution sign-off template
 - [Assets/Resources/Audio/ATTRIBUTION_AND_LICENSES.txt](Assets/Resources/Audio/ATTRIBUTION_AND_LICENSES.txt) — CC0 audio license registry
+- [Assets/Resources/CardArt/CARD_ART_LICENSES.txt](Assets/Resources/CardArt/CARD_ART_LICENSES.txt) — Offline card illustration provenance registry
 
 ---
 
 ## Verification Summary (Isolated Build)
-- **Standalone Unit Tests (`Tests/RoadsTests.csproj`):** `8 passed, 0 failed, 0 skipped` (all 6 contracts, exact-once rewards, urgent timer/retry, capacity bounds, harbor math, `GetActiveObjectiveStep`, `NavigationMath`, save/restore snapshots, and item transfers).
-- **Windows x64 Build (`RoadsOfThePharaohs.exe`):** Built with `0` errors (`PE32+ x86-64 Windows GUI`); not executed on a Windows host.
-- **Android ARM64 Build (`RoadsOfThePharaohs.apk`, `com.csc317.roadsofthepharaohs`):** Built with `0` errors (`34 MB` APK); verified live across Main Menu, HUD, Cargo & Inventory, Travel Overview, Mission Board, and `2400x1080` ultrawide layout on Android 14 emulator (`civ_verify_34`, `0` Unity/AndroidRuntime error lines), and verified interactively on HONOR `DNY-NX9` (Android 16).
+- **Standalone Unit Tests (`Tests/RoadsTests.csproj`):** `19 passed, 0 failed, 0 skipped` (all 6 contracts, exact-once rewards, urgent timer/retry, capacity bounds & auto-hold spill, unlimited capacity mode, livestock destination matching, harbor math, `NavigationMath`, save/restore snapshots, card art mappings, and all 12 Pharaoh's Guide steps).
+- **Windows x64 Build (`RoadsOfThePharaohs.exe`):** Built cleanly with `0` compile errors (`PE32+ x86-64 Windows GUI`); not executed on a Windows host.
+- **Android ARM64 Build (`RoadsOfThePharaohs.apk`, `com.csc317.roadsofthepharaohs`):** Built cleanly with `0` compile errors (`35 MB` APK, `20/20` card illustrations + `14` CC0 audio clips); verified live across Controls Guide, Stage A touch HUD, Cargo & Inventory, Travel Overview fast travel, and Pause/Free-Play controls on `DNY-NX9` (Android 16, `0` runtime errors).

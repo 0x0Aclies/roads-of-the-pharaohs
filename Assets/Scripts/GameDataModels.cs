@@ -56,6 +56,82 @@ namespace RoadsOfThePharaohs
         HarborTransfer = 5
     }
 
+    public enum MerchantSpecialty
+    {
+        General = 0,
+        GrainAgriculture = 1,
+        Livestock = 2,
+        TimberCopper = 3
+    }
+
+    /// <summary>
+    /// Centralized, Unity-independent Resources path mappings for all merchant,
+    /// mission, cargo, and city illustrations so UI cards stay purely data-driven.
+    /// </summary>
+    public static class CardArtKeys
+    {
+        public static MerchantSpecialty GetMerchantSpecialty(CityId city, bool isLivestockStation = false)
+        {
+            if (isLivestockStation) return MerchantSpecialty.Livestock;
+            return city switch
+            {
+                CityId.Edfu => MerchantSpecialty.GrainAgriculture,
+                CityId.Abydos => MerchantSpecialty.TimberCopper,
+                _ => MerchantSpecialty.General
+            };
+        }
+
+        public static string GetMerchantArtKey(MerchantSpecialty specialty)
+        {
+            return specialty switch
+            {
+                MerchantSpecialty.GrainAgriculture => "CardArt/Merchants/merchant_grain",
+                MerchantSpecialty.Livestock => "CardArt/Merchants/merchant_livestock",
+                MerchantSpecialty.TimberCopper => "CardArt/Merchants/merchant_timber_copper",
+                _ => "CardArt/Merchants/merchant_general"
+            };
+        }
+
+        public static string GetMissionArtKey(string missionId)
+        {
+            return missionId switch
+            {
+                "m_agri_abydos" => "CardArt/Missions/mission_grain_delivery",
+                "m_livestock_edfu" => "CardArt/Missions/mission_livestock_transport",
+                "m_trade_memphis" => "CardArt/Missions/mission_timber_copper",
+                "m_military_memphis" => "CardArt/Missions/mission_military_reinforcement",
+                "m_urgent_abydos" => "CardArt/Missions/mission_urgent_delivery",
+                "m_procure_edfu" => "CardArt/Missions/mission_market_procurement",
+                _ => "CardArt/Missions/mission_grain_delivery"
+            };
+        }
+
+        public static string GetCargoArtKey(CargoType cargoType, bool alternateCattle = false)
+        {
+            return cargoType switch
+            {
+                CargoType.Grain => "CardArt/Cargo/cargo_grain",
+                CargoType.Timber => "CardArt/Cargo/cargo_timber",
+                CargoType.Copper => "CardArt/Cargo/cargo_copper",
+                CargoType.Livestock => alternateCattle ? "CardArt/Cargo/cargo_cattle" : "CardArt/Cargo/cargo_goats",
+                CargoType.Soldiers => "CardArt/Cargo/cargo_military",
+                _ => "CardArt/Cargo/cargo_grain"
+            };
+        }
+
+        public static string GetCityArtKey(CityId city)
+        {
+            return city switch
+            {
+                CityId.Edfu => "CardArt/Cities/city_edfu",
+                CityId.Thebes => "CardArt/Cities/city_thebes",
+                CityId.Abydos => "CardArt/Cities/city_abydos",
+                CityId.Memphis => "CardArt/Cities/city_memphis",
+                _ => "CardArt/Cities/city_thebes"
+            };
+        }
+    }
+
     public readonly struct ObjectiveStepInfo
     {
         public readonly bool HasActiveMission;
@@ -185,6 +261,10 @@ namespace RoadsOfThePharaohs
         public float BoatY;
         public float BoatZ;
         public float BoatYaw;
+
+        public bool TutorialCompleted;
+        public int TutorialStepIndex;
+        public bool TutorialPaused;
     }
 
     public readonly struct CityMetadata
@@ -291,6 +371,7 @@ namespace RoadsOfThePharaohs
         private readonly int[] _counts = new int[5];
 
         public int MaxCapacityUnits { get; }
+        public bool UnlimitedCapacity { get; set; }
 
         public CargoHold(int maxCapacityUnits)
         {
@@ -323,11 +404,19 @@ namespace RoadsOfThePharaohs
             }
         }
 
-        public int RemainingCapacityUnits => Math.Max(0, MaxCapacityUnits - UsedCapacityUnits);
+        public int RemainingCapacityUnits => UnlimitedCapacity ? 9999 : Math.Max(0, MaxCapacityUnits - UsedCapacityUnits);
+
+        public int MaxQuantityFit(CargoType type)
+        {
+            if (UnlimitedCapacity) return 9999;
+            int w = Math.Max(1, KingdomCatalog.GetCargoInfo(type).WeightUnits);
+            return RemainingCapacityUnits / w;
+        }
 
         public bool CanFit(CargoType type, int quantity)
         {
             if (quantity <= 0) return false;
+            if (UnlimitedCapacity) return true;
             long needed = (long)quantity * KingdomCatalog.GetCargoInfo(type).WeightUnits;
             return needed <= RemainingCapacityUnits;
         }
@@ -677,6 +766,147 @@ namespace RoadsOfThePharaohs
             return true;
         }
 
+        public bool TryBuyCommodityAutoHold(CityId city, CargoType type, int qty, out string holdLabel, out string error)
+        {
+            holdLabel = "Satchel";
+            error = string.Empty;
+            var info = KingdomCatalog.GetCargoInfo(type);
+            if (!info.IsMarketCommodity)
+            {
+                error = $"{info.DisplayName} is collected at pens/barracks, not bought at market.";
+                return false;
+            }
+            if (qty <= 0)
+            {
+                error = "Quantity must be positive.";
+                return false;
+            }
+
+            int unitPrice = KingdomCatalog.GetBuyPrice(city, type);
+            long totalCost = (long)unitPrice * qty;
+            if (totalCost > MoneyDeben)
+            {
+                error = $"Need {totalCost} Deben (have {MoneyDeben}d).";
+                return false;
+            }
+
+            CargoHold singleFit = null;
+            if (Satchel.CanFit(type, qty)) { singleFit = Satchel; holdLabel = "Satchel"; }
+            else if (CartHold.CanFit(type, qty)) { singleFit = CartHold; holdLabel = "Ox-Cart"; }
+            else if (BoatHold.CanFit(type, qty)) { singleFit = BoatHold; holdLabel = "Nile Boat"; }
+
+            if (singleFit != null)
+            {
+                if (!singleFit.TryAdd(type, qty))
+                {
+                    error = "Could not add cargo.";
+                    return false;
+                }
+            }
+            else
+            {
+                int totalFit = Satchel.MaxQuantityFit(type) + CartHold.MaxQuantityFit(type) + BoatHold.MaxQuantityFit(type);
+                if (totalFit < qty)
+                {
+                    int freeUnits = Satchel.RemainingCapacityUnits + CartHold.RemainingCapacityUnits + BoatHold.RemainingCapacityUnits;
+                    error = $"All holds full! Need {qty * info.WeightUnits}u, {freeUnits}u free total. Drop items or enable Free Play.";
+                    return false;
+                }
+
+                int remaining = qty;
+                CargoHold[] order = { Satchel, CartHold, BoatHold };
+                for (int i = 0; i < order.Length && remaining > 0; i++)
+                {
+                    int take = Math.Min(remaining, order[i].MaxQuantityFit(type));
+                    if (take > 0 && order[i].TryAdd(type, take)) remaining -= take;
+                }
+                holdLabel = "Combined Holds";
+            }
+
+            MoneyDeben -= (int)totalCost;
+            TotalSpentDeben += (int)totalCost;
+            EvaluateProcurementOnBuy(city, type, qty);
+            NotifyChanged();
+            return true;
+        }
+
+        public void SetUnlimitedCapacity(bool enabled)
+        {
+            Satchel.UnlimitedCapacity = enabled;
+            CartHold.UnlimitedCapacity = enabled;
+            BoatHold.UnlimitedCapacity = enabled;
+            NotifyChanged();
+        }
+
+        public void GrantDebugDeben(int amount)
+        {
+            if (amount <= 0) return;
+            MoneyDeben += amount;
+            NotifyChanged();
+        }
+
+        public bool TryDiscardCargo(CargoHold hold, CargoType type, int qty)
+        {
+            if (hold == null || qty <= 0) return false;
+            int avail = hold.GetQuantity(type);
+            int drop = Math.Min(avail, qty);
+            if (drop <= 0 || !hold.TryRemove(type, drop)) return false;
+            NotifyChanged();
+            return true;
+        }
+
+        public bool TryCollectSpecialAutoHold(CargoType type, int qty, CargoHold preferredHold, out string holdLabel, out string error)
+        {
+            holdLabel = "Ox-Cart";
+            error = string.Empty;
+            if (type != CargoType.Livestock && type != CargoType.Soldiers)
+            {
+                error = "Only Livestock or Soldiers are collected from special stations.";
+                return false;
+            }
+            if (qty <= 0)
+            {
+                error = "Quantity must be positive.";
+                return false;
+            }
+
+            CargoHold[] order = preferredHold == BoatHold
+                ? new[] { BoatHold, CartHold, Satchel }
+                : new[] { CartHold, BoatHold, Satchel };
+            string[] names = preferredHold == BoatHold
+                ? new[] { "Nile Boat", "Ox-Cart", "Satchel" }
+                : new[] { "Ox-Cart", "Nile Boat", "Satchel" };
+
+            for (int i = 0; i < order.Length; i++)
+            {
+                if (order[i].CanFit(type, qty) && order[i].TryAdd(type, qty))
+                {
+                    holdLabel = names[i];
+                    NotifyChanged();
+                    return true;
+                }
+            }
+
+            int totalFit = order[0].MaxQuantityFit(type) + order[1].MaxQuantityFit(type) + order[2].MaxQuantityFit(type);
+            if (totalFit >= qty)
+            {
+                int rem = qty;
+                for (int i = 0; i < order.Length && rem > 0; i++)
+                {
+                    int take = Math.Min(rem, order[i].MaxQuantityFit(type));
+                    if (take > 0 && order[i].TryAdd(type, take)) rem -= take;
+                }
+                holdLabel = "Combined Holds";
+                NotifyChanged();
+                return true;
+            }
+
+            int freeUnits = CartHold.RemainingCapacityUnits + BoatHold.RemainingCapacityUnits + Satchel.RemainingCapacityUnits;
+            int weight = KingdomCatalog.GetCargoInfo(type).WeightUnits;
+            error = $"All holds full! Need {qty * weight}u, {freeUnits}u free total. Drop items or enable Free Play.";
+            return false;
+        }
+
         public bool TryBuyCommodity(CityId city, CargoType type, int qty, CargoHold targetHold, out string error)
         {
             error = string.Empty;
@@ -821,6 +1051,23 @@ namespace RoadsOfThePharaohs
 
             var def = ActiveMissionDef;
             var st = ActiveMissionState;
+            if (def == null || st == null || st.Status != MissionStatus.Active || def.DestinationCity != city)
+            {
+                // Auto-match an available/failed delivery contract targeting this city if the player arrived with its required cargo
+                foreach (var m in MissionBoardCatalog.All)
+                {
+                    if (m.DestinationCity != city) continue;
+                    if (m.Type != MissionType.LivestockTransport && m.Type != MissionType.MilitaryReinforcement) continue;
+                    if (_missionStates.TryGetValue(m.Id, out var candSt) && candSt.Status != MissionStatus.Completed && GetTotalOwnedCount(m.PrimaryCargo) > 0)
+                    {
+                        AcceptMission(m.Id, out _);
+                        def = ActiveMissionDef;
+                        st = ActiveMissionState;
+                        break;
+                    }
+                }
+            }
+
             if (def == null || st == null || st.Status != MissionStatus.Active)
             {
                 note = "No active mission.";

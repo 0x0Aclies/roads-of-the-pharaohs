@@ -30,6 +30,8 @@ namespace RoadsOfThePharaohs
         public bool LargeText = false;
         public int QualityLevel = 1; // 0 = Fast, 1 = Balanced, 2 = High
         public bool VibrationEnabled = true;
+        public int GuidanceMode = 0; // 0 = Guided, 1 = Hint, 2 = Off
+        public bool FreePlayUnlimitedCapacity = false;
 
         public static GameSettingsData Load()
         {
@@ -63,6 +65,7 @@ namespace RoadsOfThePharaohs
             CameraSensitivity = Mathf.Clamp(CameraSensitivity, 0.4f, 2.0f);
             UiScale = Mathf.Clamp(UiScale, 0.85f, 1.15f);
             QualityLevel = Mathf.Clamp(QualityLevel, 0, 2);
+            GuidanceMode = Mathf.Clamp(GuidanceMode, 0, 2);
         }
 
         public void ApplyQuality()
@@ -84,6 +87,8 @@ namespace RoadsOfThePharaohs
     /// </summary>
     public static class EgyptianUiTheme
     {
+        public static int FontSizeBoost = 0;
+
         public static readonly Color DarkBrownBg = new Color(0.14f, 0.10f, 0.07f, 0.94f);
         public static readonly Color WarmBrownPanel = new Color(0.22f, 0.16f, 0.11f, 0.96f);
         public static readonly Color PapyrusBg = new Color(0.94f, 0.88f, 0.75f, 0.97f);
@@ -161,6 +166,22 @@ namespace RoadsOfThePharaohs
             return CreateFramedPanel(parent, name, aMin, aMax, oMin, oMax, PapyrusBg, CopperAccent, sp, true);
         }
 
+        public static GameObject CreateCardArtwork(
+            Transform parent, string name, Sprite sprite, Color fallbackTint, Color borderColor,
+            Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, bool preserveAspect = false)
+        {
+            var frame = CreateFramedPanel(parent, name, aMin, aMax, oMin, oMax, DarkBrownBg, borderColor, null, false);
+            frame.AddComponent<RectMask2D>();
+            var imgGo = CreatePanel(frame.transform, "ArtImage", Vector2.zero, Vector2.one,
+                new Vector2(2f, 2f), new Vector2(-2f, -2f),
+                sprite != null ? Color.white : fallbackTint, null, false);
+            var img = imgGo.GetComponent<Image>();
+            img.sprite = sprite;
+            img.type = Image.Type.Simple;
+            img.preserveAspect = preserveAspect;
+            return frame;
+        }
+
         public static Text CreateText(
             Transform parent, string name, Font font,
             string content, int size, Color col, TextAnchor align,
@@ -175,15 +196,19 @@ namespace RoadsOfThePharaohs
             rt.offsetMin = oMin;
             rt.offsetMax = oMax;
             var t = go.AddComponent<Text>();
+            int effectiveSize = Mathf.Max(15, size + FontSizeBoost);
             t.font = font;
             t.text = content;
-            t.fontSize = size;
+            t.fontSize = effectiveSize;
             t.fontStyle = style;
             t.color = col;
             t.alignment = align;
             t.raycastTarget = raycast;
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Truncate;
+            t.resizeTextForBestFit = true;
+            t.resizeTextMinSize = Mathf.Max(12, effectiveSize - 6);
+            t.resizeTextMaxSize = effectiveSize;
             return t;
         }
 

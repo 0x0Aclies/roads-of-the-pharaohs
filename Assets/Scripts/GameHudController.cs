@@ -55,12 +55,33 @@ namespace RoadsOfThePharaohs
         {
             public PlayerInputHandler InputTarget;
             public RectTransform Knob;
-            private const float Radius = 64f;
+            private const float Radius = 74f;
+            private int _activePointerId = -1;
 
-            public void OnPointerDown(PointerEventData eventData) => UpdateStick(eventData);
-            public void OnDrag(PointerEventData eventData) => UpdateStick(eventData);
+            public void OnPointerDown(PointerEventData eventData)
+            {
+                if (_activePointerId != -1 && _activePointerId != eventData.pointerId) return;
+                _activePointerId = eventData.pointerId;
+                UpdateStick(eventData);
+            }
+
+            public void OnDrag(PointerEventData eventData)
+            {
+                if (_activePointerId != eventData.pointerId) return;
+                UpdateStick(eventData);
+            }
+
             public void OnPointerUp(PointerEventData eventData)
             {
+                if (_activePointerId != eventData.pointerId) return;
+                ResetStick();
+            }
+
+            private void OnDisable() => ResetStick();
+
+            private void ResetStick()
+            {
+                _activePointerId = -1;
                 InputTarget?.SetTouchMove(Vector2.zero);
                 if (Knob != null) Knob.anchoredPosition = Vector2.zero;
             }
@@ -68,7 +89,8 @@ namespace RoadsOfThePharaohs
             private void UpdateStick(PointerEventData eventData)
             {
                 var rt = (RectTransform)transform;
-                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, eventData.position, eventData.pressEventCamera, out Vector2 local))
+                Camera cam = eventData.pressEventCamera != null ? eventData.pressEventCamera : eventData.enterEventCamera;
+                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, eventData.position, cam, out Vector2 local))
                 {
                     Vector2 clamped = Vector2.ClampMagnitude(local, Radius);
                     if (Knob != null) Knob.anchoredPosition = clamped;
@@ -77,23 +99,69 @@ namespace RoadsOfThePharaohs
             }
         }
 
-        private sealed class TouchCameraDragZone : MonoBehaviour, IDragHandler
+        private sealed class TouchCameraDragZone : MonoBehaviour, IPointerDownHandler, IBeginDragHandler, IDragHandler, IPointerUpHandler
         {
             public PlayerInputHandler InputTarget;
-            public void OnDrag(PointerEventData eventData) => InputTarget?.AddTouchLook(eventData.delta);
+            private int _activePointerId = -1;
+
+            public void OnPointerDown(PointerEventData eventData)
+            {
+                if (_activePointerId == -1) _activePointerId = eventData.pointerId;
+            }
+
+            public void OnBeginDrag(PointerEventData eventData)
+            {
+                if (_activePointerId == -1) _activePointerId = eventData.pointerId;
+            }
+
+            public void OnDrag(PointerEventData eventData)
+            {
+                if (_activePointerId == -1) _activePointerId = eventData.pointerId;
+                if (_activePointerId != eventData.pointerId) return;
+                InputTarget?.AddTouchLook(eventData.delta);
+            }
+
+            public void OnPointerUp(PointerEventData eventData)
+            {
+                if (_activePointerId == eventData.pointerId) _activePointerId = -1;
+            }
+
+            private void OnDisable() => _activePointerId = -1;
         }
 
-        private sealed class TouchHoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+        private sealed class TouchHoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
         {
             public Action<bool> OnHoldChanged;
-            public void OnPointerDown(PointerEventData eventData) => OnHoldChanged?.Invoke(true);
-            public void OnPointerUp(PointerEventData eventData) => OnHoldChanged?.Invoke(false);
-            public void OnPointerExit(PointerEventData eventData) => OnHoldChanged?.Invoke(false);
+            private int _activePointerId = -1;
+
+            public void OnPointerDown(PointerEventData eventData)
+            {
+                if (_activePointerId != -1 && _activePointerId != eventData.pointerId) return;
+                _activePointerId = eventData.pointerId;
+                OnHoldChanged?.Invoke(true);
+            }
+
+            public void OnPointerUp(PointerEventData eventData)
+            {
+                if (_activePointerId != eventData.pointerId) return;
+                _activePointerId = -1;
+                OnHoldChanged?.Invoke(false);
+            }
+
+            private void OnDisable()
+            {
+                if (_activePointerId != -1)
+                {
+                    _activePointerId = -1;
+                    OnHoldChanged?.Invoke(false);
+                }
+            }
         }
 
         private RoadsOfThePharaohsGame _game;
         private PlayerInputHandler _input;
         private VisualAssetCatalog _catalog;
+        private CardVisualCatalog _cardArt;
         private Font _font;
         private Canvas _canvas;
         private CanvasScaler _scaler;
@@ -115,6 +183,10 @@ namespace RoadsOfThePharaohs
         // Collapsible Mission Tracker
         private RectTransform _trackerRect;
         private GameObject _trackerBodyGo;
+        private GameObject _trackerArtGo;
+        private Image _trackerArtImg;
+        private RectTransform _trackerRouteRt;
+        private RectTransform _trackerStepRt;
         private Text _trackerTitleText;
         private Text _trackerToggleBtnText;
         private Text _trackerRouteText;
@@ -143,10 +215,33 @@ namespace RoadsOfThePharaohs
         private GameObject _touchRoot;
         private GameObject _touchFootRoot;
         private GameObject _touchVehicleRoot;
+        private RectTransform _touchJoystickRt;
         private Button _touchInteractBtn;
         private Text _touchInteractText;
         private GameObject _touchQuickBoardGo;
         private Text _touchQuickBoardText;
+        private RectTransform _touchQuickBoardRt;
+        private RectTransform _touchExitVehicleRt;
+
+        // Top bar spotlight references
+        private RectTransform _btnCargoRt;
+        private RectTransform _btnMapRt;
+        private RectTransform _btnMissionsRt;
+
+        // Pharaoh's Guide UI & Spotlight
+        private UiSpotlightController _spotlight;
+        private RectTransform _modalRootRt;
+        private RectTransform _guidePanelRt;
+        private GameObject _guideBodyGo;
+        private Text _guideStageText;
+        private Text _guideStepBadgeText;
+        private Text _guideInstructionText;
+        private Text _guideActionText;
+        private Button _guideSkipBtn;
+        private Text _guideCollapseBtnText;
+        private bool _guideCollapsed;
+        private bool _cachedGuideDocked;
+        private readonly Dictionary<GuideUiControlId, RectTransform> _modalSpotlightTargets = new Dictionary<GuideUiControlId, RectTransform>();
 
         // Dirty-check caches
         private ModalKind _activeModal = ModalKind.MainMenu;
@@ -166,17 +261,170 @@ namespace RoadsOfThePharaohs
         public NavigationGuideUi Navigation { get; private set; }
         public bool IsModalOpen => _activeModal != ModalKind.None;
         public bool IsInMainMenu => _activeModal == ModalKind.MainMenu;
+        public bool IsMarketOpen => _activeModal == ModalKind.CityMarket;
+        public bool IsInventoryOpen => _activeModal == ModalKind.Inventory;
+        public bool IsMissionBoardOpen => _activeModal == ModalKind.MissionBoard;
+        public bool IsWarehouseOpen => _activeModal == ModalKind.WarehouseDelivery;
+        public bool IsStationDialogOpen => _activeModal == ModalKind.LivestockPen || _activeModal == ModalKind.MilitaryPost || _activeModal == ModalKind.HarborTransfer;
 
         public void Initialize(RoadsOfThePharaohsGame game, PlayerInputHandler input)
         {
             _game = game;
             _input = input;
             _catalog = VisualAssetCatalog.Instance;
+            _cardArt = CardVisualCatalog.Instance;
+            if (_cardArt != null)
+            {
+                Debug.Log($"[CardVisualCatalog] Loaded {_cardArt.CountLoadedSprites()}/20 card illustrations.");
+            }
             _font = EgyptianUiTheme.ResolveFont();
+            bool touchPref = _input != null && _input.TouchControlsEnabled;
+            bool largePref = _game != null && _game.Settings != null && _game.Settings.LargeText;
+            EgyptianUiTheme.FontSizeBoost = (touchPref ? 5 : 2) + (largePref ? 4 : 0);
             EnsureEventSystem();
             BuildUi();
             ApplySettings(_game.Settings);
             OpenMainMenu();
+        }
+
+        public void RefreshGuideUi(in GuideActiveInstruction guide)
+        {
+            if (_guidePanelRt == null) return;
+
+            bool systemMenu = _activeModal == ModalKind.MainMenu
+                || _activeModal == ModalKind.PauseMenu
+                || _activeModal == ModalKind.Settings
+                || _activeModal == ModalKind.ControlsGuide
+                || _activeModal == ModalKind.ConfirmRestart
+                || _activeModal == ModalKind.ConfirmMainMenu
+                || (_activeModal == ModalKind.TravelMap && _settingsReturnModal == ModalKind.MainMenu);
+
+            bool showPanel = guide.IsVisible && !systemMenu;
+            if (_guidePanelRt.gameObject.activeSelf != showPanel)
+            {
+                _guidePanelRt.gameObject.SetActive(showPanel);
+            }
+
+            if (showPanel)
+            {
+                bool dockedAboveModal = IsModalOpen;
+                if (_cachedGuideDocked != dockedAboveModal || _guidePanelRt.gameObject.activeSelf)
+                {
+                    _cachedGuideDocked = dockedAboveModal;
+                    UpdateGuidePanelLayout(dockedAboveModal);
+                }
+
+                string badge = guide.IsTutorialActive && guide.TotalSteps > 0
+                    ? $"Step {guide.StepNumber}/{guide.TotalSteps}"
+                    : (guide.Mode == GuidanceMode.Hint ? "HINT" : "GUIDE");
+
+                if (_guideStageText != null)
+                {
+                    _guideStageText.text = _guideCollapsed ? guide.InstructionText : guide.StageTitle;
+                }
+                if (_guideStepBadgeText != null) _guideStepBadgeText.text = badge;
+                if (_guideInstructionText != null) _guideInstructionText.text = guide.InstructionText;
+                if (_guideActionText != null)
+                {
+                    string extra = string.IsNullOrEmpty(guide.ActionHintText) ? guide.WhyItMattersText : guide.ActionHintText;
+                    string controlBadge = FormatGuideControlSummary(in guide);
+                    _guideActionText.text = string.IsNullOrEmpty(controlBadge)
+                        ? extra
+                        : $"CONTROL: {controlBadge}\n{extra}";
+                }
+                if (_guideSkipBtn != null)
+                {
+                    _guideSkipBtn.gameObject.SetActive(guide.IsTutorialActive && !guide.IsPaused);
+                }
+            }
+
+            bool showSpotlight = guide.UseSpotlight && !systemMenu && !guide.IsPaused;
+            RectTransform targetRt = showSpotlight ? ResolveSpotlightTarget(guide.SpotlightControl) : null;
+            _spotlight?.SetTarget(showSpotlight && targetRt != null, targetRt, dimBackdrop: IsModalOpen);
+        }
+
+        private string FormatGuideControlSummary(in GuideActiveInstruction guide)
+        {
+            if (_input == null) return string.Empty;
+            var b = _input.GetCurrentBindingLabels();
+            return guide.SpotlightControl switch
+            {
+                GuideUiControlId.MoveControls => $"{b.MoveLabel} + {b.CameraLabel}",
+                GuideUiControlId.InteractAction => b.InteractKey,
+                GuideUiControlId.VehicleToggleAction => b.VehicleKey,
+                GuideUiControlId.HudCargoButton => b.CargoKey,
+                GuideUiControlId.HudMapButton => b.MapKey,
+                GuideUiControlId.HudMissionsButton => "MISSIONS button",
+                GuideUiControlId.MarketBuyPrimary => "Highlighted +1 Buy button",
+                GuideUiControlId.InventoryTransferToCart => "Highlighted -> Cart button",
+                GuideUiControlId.InventoryTransferToBoat => "Highlighted -> Boat button",
+                GuideUiControlId.StationDeliverButton => "Highlighted Deliver / Collect button",
+                GuideUiControlId.MissionBoardAccept => "Highlighted Accept Contract button",
+                _ => guide.TargetKind == GuideTargetKind.OxCart || guide.TargetKind == GuideTargetKind.NileBoat
+                    ? $"{b.MoveLabel} · Brake: {b.BrakeKey}"
+                    : $"{b.MoveLabel} · Interact: {b.InteractKey}"
+            };
+        }
+
+        private void UpdateGuidePanelLayout(bool dockedAboveModal)
+        {
+            if (_guidePanelRt == null) return;
+            if (dockedAboveModal)
+            {
+                // Dock horizontally centered above shifted modal dialog
+                _guidePanelRt.anchorMin = new Vector2(0.5f, 1f);
+                _guidePanelRt.anchorMax = new Vector2(0.5f, 1f);
+                _guidePanelRt.offsetMin = new Vector2(-540f, _guideCollapsed ? -72f : -126f);
+                _guidePanelRt.offsetMax = new Vector2(540f, -12f);
+            }
+            else
+            {
+                // Dock cleanly at Top-Right below TopBar during active 3D gameplay
+                _guidePanelRt.anchorMin = new Vector2(1f, 1f);
+                _guidePanelRt.anchorMax = new Vector2(1f, 1f);
+                _guidePanelRt.offsetMin = new Vector2(-516f, _guideCollapsed ? -130f : -280f);
+                _guidePanelRt.offsetMax = new Vector2(-18f, -74f);
+            }
+
+            if (_guideBodyGo != null)
+            {
+                _guideBodyGo.SetActive(!_guideCollapsed);
+            }
+            if (_guideCollapseBtnText != null)
+            {
+                _guideCollapseBtnText.text = _guideCollapsed ? "+" : "-";
+            }
+        }
+
+        private void ToggleGuideCollapsed()
+        {
+            _guideCollapsed = !_guideCollapsed;
+            UpdateGuidePanelLayout(IsModalOpen);
+            _game?.PlayUiClick();
+        }
+
+        private RectTransform ResolveSpotlightTarget(GuideUiControlId id)
+        {
+            if (id == GuideUiControlId.None) return null;
+            if (_modalSpotlightTargets.TryGetValue(id, out var modalRt) && modalRt != null && modalRt.gameObject.activeInHierarchy)
+            {
+                return modalRt;
+            }
+
+            return id switch
+            {
+                GuideUiControlId.HudCargoButton => _btnCargoRt,
+                GuideUiControlId.HudMapButton => _btnMapRt,
+                GuideUiControlId.HudMissionsButton => _btnMissionsRt,
+                GuideUiControlId.MoveControls => _touchJoystickRt,
+                GuideUiControlId.InteractAction => _input != null && _input.TouchControlsEnabled && _touchInteractBtn != null
+                    ? _touchInteractBtn.GetComponent<RectTransform>()
+                    : (_pcPromptBox != null && _pcPromptBox.activeInHierarchy ? _pcPromptBox.GetComponent<RectTransform>() : null),
+                GuideUiControlId.VehicleToggleAction => (_touchQuickBoardGo != null && _touchQuickBoardGo.activeInHierarchy)
+                    ? _touchQuickBoardRt
+                    : (_touchExitVehicleRt != null && _touchExitVehicleRt.gameObject.activeInHierarchy ? _touchExitVehicleRt : null),
+                _ => null
+            };
         }
 
         public void ApplySettings(GameSettingsData settings)
@@ -185,10 +433,22 @@ namespace RoadsOfThePharaohs
             float s = Mathf.Clamp(settings.UiScale, 0.85f, 1.15f);
             _scaler.referenceResolution = new Vector2(1920f / s, 1080f / s);
 
-            int textBoost = settings.LargeText ? 3 : 0;
-            if (_trackerStepText != null) _trackerStepText.fontSize = 16 + textBoost;
-            if (_modalBodyText != null) _modalBodyText.fontSize = 17 + textBoost;
-            if (_pcPromptText != null) _pcPromptText.fontSize = 20 + textBoost;
+            int boost = ((_input != null && _input.TouchControlsEnabled) ? 5 : 2) + (settings.LargeText ? 4 : 0);
+            EgyptianUiTheme.FontSizeBoost = boost;
+            SetTextMaxSize(_trackerStepText, 16 + boost);
+            SetTextMaxSize(_guideInstructionText, 16 + boost);
+            SetTextMaxSize(_guideActionText, 14 + boost);
+            SetTextMaxSize(_modalTitleText, 25 + boost);
+            SetTextMaxSize(_modalBodyText, 17 + boost);
+            SetTextMaxSize(_pcPromptText, 20 + boost);
+        }
+
+        private static void SetTextMaxSize(Text t, int maxSize)
+        {
+            if (t == null) return;
+            t.fontSize = maxSize;
+            t.resizeTextMaxSize = maxSize;
+            t.resizeTextMinSize = Mathf.Max(12, maxSize - 6);
         }
 
         public void ShowToast(string msg, float seconds = 3.2f) => ShowToast(msg, ToastKind.Info, seconds);
@@ -488,6 +748,10 @@ namespace RoadsOfThePharaohs
 
             if (!step.HasActiveMission)
             {
+                if (_trackerArtGo != null) _trackerArtGo.SetActive(false);
+                if (_trackerRouteRt != null) _trackerRouteRt.offsetMin = Vector2.zero;
+                if (_trackerStepRt != null) _trackerStepRt.offsetMin = Vector2.zero;
+
                 _trackerTitleText.text = step.AllMissionsCompleted
                     ? "ALL 6 CONTRACTS COMPLETE"
                     : "NO ACTIVE CONTRACT";
@@ -501,6 +765,14 @@ namespace RoadsOfThePharaohs
                     EgyptianUiTheme.SuccessGreen);
                 return;
             }
+
+            Sprite missionSprite = _cardArt != null ? _cardArt.GetMissionSprite(step.MissionId) : null;
+            bool hasThumb = missionSprite != null;
+            if (_trackerArtGo != null) _trackerArtGo.SetActive(hasThumb);
+            if (_trackerArtImg != null && hasThumb) _trackerArtImg.sprite = missionSprite;
+            float leftInset = hasThumb ? 68f : 0f;
+            if (_trackerRouteRt != null) _trackerRouteRt.offsetMin = new Vector2(leftInset, 0f);
+            if (_trackerStepRt != null) _trackerStepRt.offsetMin = new Vector2(leftInset, 0f);
 
             string timerBadge = step.IsTimed && timerSec >= 0 ? $"  ·  {timerSec}s" : string.Empty;
             _trackerTitleText.text = $"MISSION: {step.MissionTitle}";
@@ -529,8 +801,8 @@ namespace RoadsOfThePharaohs
             if (_trackerToggleBtnText != null) _trackerToggleBtnText.text = _trackerCollapsed ? "+" : "-";
             if (_trackerRect != null)
             {
-                _trackerRect.offsetMin = new Vector2(18f, _trackerCollapsed ? -122f : -260f);
-                _trackerRect.offsetMax = new Vector2(428f, -74f);
+                _trackerRect.offsetMin = new Vector2(18f, _trackerCollapsed ? -126f : -270f);
+                _trackerRect.offsetMax = new Vector2(450f, -74f);
             }
             _game?.PlayUiClick();
         }
@@ -540,17 +812,32 @@ namespace RoadsOfThePharaohs
             if (_modalRoot == null) return;
             for (int i = 0; i < _modalDynamicItems.Count; i++) Destroy(_modalDynamicItems[i]);
             _modalDynamicItems.Clear();
+            _modalSpotlightTargets.Clear();
 
             if (_activeModal == ModalKind.None)
             {
                 if (_modalBackdrop != null) _modalBackdrop.SetActive(false);
                 _modalRoot.SetActive(false);
                 ForceHudRefresh();
+                _game?.NotifyGuideImmediateRefresh();
                 return;
             }
 
             if (_modalBackdrop != null) _modalBackdrop.SetActive(true);
             _modalRoot.SetActive(true);
+
+            bool gameplayModal = _activeModal != ModalKind.MainMenu
+                && _activeModal != ModalKind.PauseMenu
+                && _activeModal != ModalKind.Settings
+                && _activeModal != ModalKind.ControlsGuide
+                && _activeModal != ModalKind.ConfirmRestart
+                && _activeModal != ModalKind.ConfirmMainMenu;
+            if (_modalRootRt != null)
+            {
+                float shiftY = gameplayModal && _game != null && _game.IsGuideBannerVisible ? -60f : 0f;
+                _modalRootRt.offsetMin = new Vector2(-540f, -390f + shiftY);
+                _modalRootRt.offsetMax = new Vector2(540f, 390f + shiftY);
+            }
 
             bool useCustom = _activeModal == ModalKind.Inventory || _activeModal == ModalKind.TravelMap;
             _modalListScrollRect.gameObject.SetActive(!useCustom);
@@ -579,27 +866,8 @@ namespace RoadsOfThePharaohs
 
                 case ModalKind.MissionBoard:
                     _modalTitleText.text = $"{cityName} Mission Board ({session.CompletedMissionCount}/{MissionBoardCatalog.All.Count})";
-                    _modalBodyText.text = "Accept any available contract or retry an expired delivery. Rewards are paid once per contract:";
-                    foreach (var def in MissionBoardCatalog.All)
-                    {
-                        var st = session.GetMissionState(def.Id);
-                        string orig = KingdomCatalog.GetCity(def.OriginCity).DisplayName;
-                        string dest = KingdomCatalog.GetCity(def.DestinationCity).DisplayName;
-                        string tag = st.Status switch
-                        {
-                            MissionStatus.Active => "ACTIVE",
-                            MissionStatus.Completed => "DONE",
-                            MissionStatus.Failed => "RETRY",
-                            _ => "ACCEPT"
-                        };
-                        string timed = def.TimeLimitSeconds > 0f ? $" [{Mathf.RoundToInt(def.TimeLimitSeconds)}s]" : string.Empty;
-                        string label = $"[{tag}] {def.Title} ({orig} -> {dest}, +{def.RewardDeben}d){timed}";
-                        AddSecondaryButton(label, () =>
-                        {
-                            if (st.Status == MissionStatus.Completed) ShowToast($"{def.Title} is already completed!", ToastKind.Info);
-                            else { _game.UiAcceptMission(def.Id); RefreshModal(); }
-                        });
-                    }
+                    _modalBodyText.text = "Royal contracts across the Nile corridor. Select a mission card to accept or retry:";
+                    BuildMissionBoardGrid(session);
                     AddPrimaryButton("Close", CloseModal);
                     break;
 
@@ -612,14 +880,23 @@ namespace RoadsOfThePharaohs
                     int sC = KingdomCatalog.GetSellPrice(_modalCity, CargoType.Copper);
                     _modalTitleText.text = $"{cityName} Royal Market  ·  {session.MoneyDeben} Deben";
                     _modalBodyText.text =
-                        $"Market Prices — Grain: Buy {bG}d / Sell {sG}d  |  Timber: Buy {bT}d / Sell {sT}d  |  Copper: Buy {bC}d / Sell {sC}d\n" +
+                        $"Buy — Grain {bG}d · Timber {bT}d · Copper {bC}d   |   Sell — Grain {sG}d · Timber {sT}d · Copper {sC}d\n" +
                         $"Satchel: {session.Satchel.FormatCompactSummary()} ({session.Satchel.UsedCapacityUnits}/{session.Satchel.MaxCapacityUnits})   ·   Ox-Cart: {session.CartHold.FormatCompactSummary()} ({session.CartHold.UsedCapacityUnits}/{session.CartHold.MaxCapacityUnits})";
+                    AddStationPortraitBanner(
+                        _cardArt != null ? _cardArt.GetMerchantSprite(_modalCity, StationKind.CityMarket) : null,
+                        GetMerchantTitle(_modalCity, StationKind.CityMarket),
+                        KingdomCatalog.GetCity(_modalCity).Specialty);
                     AddMarketBuyRow("Emmer Grain", CargoType.Grain, bG);
                     AddMarketBuyRow("Cedar Timber", CargoType.Timber, bT);
                     AddMarketBuyRow("Copper Ingots", CargoType.Copper, bC);
-                    AddPrimaryButton($"Sell All Market Cargo at {cityName}", () => { _game.UiSellAllAtCity(_modalCity); RefreshModal(); });
+                    var sellBtn = CreateTrackedPrimaryButton($"Sell All Market Cargo at {cityName}", () => { _game.UiSellAllAtCity(_modalCity); RefreshModal(); });
+                    if (session.ActiveMissionDef?.Type == MissionType.TimberCopperTrade)
+                    {
+                        _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = sellBtn.GetComponent<RectTransform>();
+                    }
                     AddSecondaryButton("Load All Satchel -> Ox-Cart", () => { _game.UiTransferSatchelToCart(); RefreshModal(); });
-                    AddSecondaryButton("Open Cargo & Holds", () => { _activeModal = ModalKind.Inventory; RefreshModal(); });
+                    var marketCargoBtn = CreateTrackedSecondaryButton("Open Cargo & Holds", () => { _activeModal = ModalKind.Inventory; RefreshModal(); });
+                    _modalSpotlightTargets[GuideUiControlId.HudCargoButton] = marketCargoBtn.GetComponent<RectTransform>();
                     AddSecondaryButton("Close", CloseModal);
                     break;
 
@@ -628,7 +905,12 @@ namespace RoadsOfThePharaohs
                     _modalBodyText.text =
                         $"Active Contract: {session.ActiveMissionDef?.Title ?? "None"}\n" +
                         $"Total Owned — Grain: {session.GetTotalOwnedCount(CargoType.Grain)}  ·  Timber: {session.GetTotalOwnedCount(CargoType.Timber)}  ·  Copper: {session.GetTotalOwnedCount(CargoType.Copper)}  ·  Livestock: {session.GetTotalOwnedCount(CargoType.Livestock)}";
-                    AddPrimaryButton($"Deliver Mission Supplies to {cityName}", () => { _game.UiDeliverToCity(_modalCity); RefreshModal(); });
+                    AddStationPortraitBanner(
+                        _cardArt != null ? _cardArt.GetCitySprite(_modalCity) : null,
+                        $"{cityName} Royal Warehouse Steward",
+                        "Inspect deliveries arriving by Ox-Cart and Nile boat for active contracts.");
+                    var deliverWhBtn = CreateTrackedPrimaryButton($"Deliver Mission Supplies to {cityName}", () => { _game.UiDeliverToCity(_modalCity); RefreshModal(); });
+                    _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = deliverWhBtn.GetComponent<RectTransform>();
                     AddSecondaryButton("Transfer Satchel -> Ox-Cart", () => { _game.UiTransferSatchelToCart(); RefreshModal(); });
                     AddSecondaryButton("Open Cargo & Holds", () => { _activeModal = ModalKind.Inventory; RefreshModal(); });
                     AddSecondaryButton("Close", CloseModal);
@@ -639,10 +921,31 @@ namespace RoadsOfThePharaohs
                     _modalBodyText.text =
                         $"Livestock occupies 3 capacity units per animal and renders visibly in wooden pens.\n" +
                         $"Ox-Cart Animals: {session.CartHold.GetQuantity(CargoType.Livestock)} ({session.CartHold.UsedCapacityUnits}/{session.CartHold.MaxCapacityUnits})   ·   Nile Boat Animals: {session.BoatHold.GetQuantity(CargoType.Livestock)} ({session.BoatHold.UsedCapacityUnits}/{session.BoatHold.MaxCapacityUnits})";
+                    AddStationPortraitBanner(
+                        _cardArt != null ? _cardArt.GetMerchantSprite(_modalCity, StationKind.LivestockPen) : null,
+                        $"{cityName} Herdsman Overseer",
+                        _modalCity == CityId.Edfu
+                            ? "Royal Edfu Livestock Destination — unload your herd here to complete the contract!"
+                            : "Collect livestock here at Thebes Pen, then escort or fast-travel south to Edfu Yard.");
+                    AddLivestockPreviewRow();
+                    var lvState = session.GetMissionState("m_livestock_edfu");
+                    if (_modalCity == CityId.Thebes && lvState != null && lvState.Status == MissionStatus.Available)
+                    {
+                        AddPrimaryButton("Accept Contract: Royal Herd to Edfu (+110d)", () => { _game.UiAcceptMission("m_livestock_edfu"); RefreshModal(); });
+                    }
                     AddPrimaryButton("Load 1 Animal onto Ox-Cart", () => { _game.UiCollectSpecial(CargoType.Livestock, 1, session.CartHold); RefreshModal(); });
                     AddPrimaryButton("Load 2 Animals onto Ox-Cart", () => { _game.UiCollectSpecial(CargoType.Livestock, 2, session.CartHold); RefreshModal(); });
                     AddSecondaryButton("Transfer Cargo Ox-Cart -> Nile Boat", () => { _game.UiTransferCartToBoat(); RefreshModal(); });
-                    AddPrimaryButton($"Deliver Livestock to {cityName} Yard", () => { _game.UiDeliverToCity(_modalCity); RefreshModal(); });
+                    bool isLivestockDest = _modalCity == CityId.Edfu || (session.ActiveMissionDef?.DestinationCity == _modalCity && session.ActiveMissionDef.PrimaryCargo == CargoType.Livestock);
+                    if (isLivestockDest)
+                    {
+                        var deliverLvBtn = CreateTrackedPrimaryButton($"Deliver Livestock to {cityName} Yard", () => { _game.UiDeliverToCity(_modalCity); RefreshModal(); });
+                        _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = deliverLvBtn.GetComponent<RectTransform>();
+                    }
+                    else
+                    {
+                        AddSecondaryButton("Travel South to Edfu Yard (Deliver)", () => { _game.FastTravelToCity(CityId.Edfu); });
+                    }
                     AddSecondaryButton("Close", CloseModal);
                     break;
 
@@ -651,9 +954,29 @@ namespace RoadsOfThePharaohs
                     _modalBodyText.text =
                         $"Soldiers board visibly onto your Ox-Cart or Nile Felucca (2 capacity units each).\n" +
                         $"Cart Escort: {session.CartHold.GetQuantity(CargoType.Soldiers)}   ·   Boat Garrison: {session.BoatHold.GetQuantity(CargoType.Soldiers)}";
+                    AddStationPortraitBanner(
+                        _cardArt != null ? _cardArt.GetMissionSprite("m_military_memphis") : null,
+                        $"{cityName} Garrison Commander",
+                        _modalCity == CityId.Memphis
+                            ? "Memphis Northern Garrison — deploy reinforced Nile troops here!"
+                            : "Muster Nile spearmen here at Thebes Barracks, then deploy north at Memphis Garrison.");
+                    var milState = session.GetMissionState("m_military_memphis");
+                    if (_modalCity == CityId.Thebes && milState != null && milState.Status == MissionStatus.Available)
+                    {
+                        AddPrimaryButton("Accept Contract: Garrison Reinforcement (+140d)", () => { _game.UiAcceptMission("m_military_memphis"); RefreshModal(); });
+                    }
                     AddPrimaryButton("Muster 2 Soldiers onto Ox-Cart", () => { _game.UiCollectSpecial(CargoType.Soldiers, 2, session.CartHold); RefreshModal(); });
                     AddPrimaryButton("Muster 4 Soldiers onto Nile Boat", () => { _game.UiCollectSpecial(CargoType.Soldiers, 4, session.BoatHold); RefreshModal(); });
-                    AddPrimaryButton($"Deploy Garrison at {cityName}", () => { _game.UiDeliverToCity(_modalCity); RefreshModal(); });
+                    bool isMilitaryDest = _modalCity == CityId.Memphis || (session.ActiveMissionDef?.DestinationCity == _modalCity && session.ActiveMissionDef.PrimaryCargo == CargoType.Soldiers);
+                    if (isMilitaryDest)
+                    {
+                        var deployMilBtn = CreateTrackedPrimaryButton($"Deploy Garrison at {cityName}", () => { _game.UiDeliverToCity(_modalCity); RefreshModal(); });
+                        _modalSpotlightTargets[GuideUiControlId.StationDeliverButton] = deployMilBtn.GetComponent<RectTransform>();
+                    }
+                    else
+                    {
+                        AddSecondaryButton("Travel North to Memphis Garrison (Deploy)", () => { _game.FastTravelToCity(CityId.Memphis); });
+                    }
                     AddSecondaryButton("Close", CloseModal);
                     break;
 
@@ -663,7 +986,12 @@ namespace RoadsOfThePharaohs
                         $"Ox-Cart: {session.CartHold.FormatCompactSummary()} ({session.CartHold.UsedCapacityUnits}/{session.CartHold.MaxCapacityUnits})\n" +
                         $"Nile Boat: {session.BoatHold.FormatCompactSummary()} ({session.BoatHold.UsedCapacityUnits}/{session.BoatHold.MaxCapacityUnits})\n" +
                         $"Satchel: {session.Satchel.FormatCompactSummary()} ({session.Satchel.UsedCapacityUnits}/{session.Satchel.MaxCapacityUnits})";
-                    AddPrimaryButton("Load All (Satchel + Cart) -> Nile Boat", () => { _game.UiTransferAllToBoat(); RefreshModal(); });
+                    AddStationPortraitBanner(
+                        _cardArt != null ? _cardArt.GetMissionSprite("m_urgent_abydos") : null,
+                        $"{cityName} Harbor Master",
+                        "Transfer cargo between Ox-Cart, Satchel, and Nile Cargo Boat before sailing.");
+                    var loadBoatBtn = CreateTrackedPrimaryButton("Load All (Satchel + Cart) -> Nile Boat", () => { _game.UiTransferAllToBoat(); RefreshModal(); });
+                    _modalSpotlightTargets[GuideUiControlId.InventoryTransferToBoat] = loadBoatBtn.GetComponent<RectTransform>();
                     AddSecondaryButton("Unload Nile Boat -> Ox-Cart", () => { _game.UiTransferBoatToCart(); RefreshModal(); });
                     AddSecondaryButton("Open Cargo & Holds", () => { _activeModal = ModalKind.Inventory; RefreshModal(); });
                     AddPrimaryButton("Board Nile Boat", () => { CloseModal(); _game.EnterBoat(); });
@@ -684,16 +1012,10 @@ namespace RoadsOfThePharaohs
 
                 case ModalKind.ControlsGuide:
                     _modalTitleText.text = "Controls & Navigation Guide";
-                    _modalBodyText.text =
-                        "WINDOWS PC:\n" +
-                        "  WASD / Arrows: Walk, Drive Ox-Cart, or Sail Boat   |   Shift: Sprint\n" +
-                        "  Hold Right-Mouse + Drag: Orbit Camera   |   Space: Vehicle Brake\n" +
-                        "  E: Contextual Interact / Talk / Load / Exit   |   F: Quick Mount or Exit Vehicle\n" +
-                        "  I or Tab: Cargo & Inventory   |   M: Travel Overview   |   Esc: Pause / Back\n\n" +
-                        "ANDROID TOUCH:\n" +
-                        "  Bottom-Left: Virtual Joystick (+ RUN button) on foot; Steering Pedals in vehicles\n" +
-                        "  Bottom-Right: Contextual Action, MOUNT / BOARD, or GO / REV / BRAKE / EXIT\n" +
-                        "  Right Screen Half: Drag smoothly to orbit camera";
+                    var bindings = _input.GetCurrentBindingLabels();
+                    string activePlat = bindings.TouchMode ? "Android Touch (Active)" : "Windows PC Keyboard & Mouse (Active)";
+                    _modalBodyText.text = $"Active Input Profile: {activePlat}  —  Pharaoh's Guide updates automatically to match your device.";
+                    BuildControlsGuideCards(bindings);
                     AddPrimaryButton("Back", () => { _activeModal = _settingsReturnModal; RefreshModal(); });
                     break;
 
@@ -702,6 +1024,30 @@ namespace RoadsOfThePharaohs
                     _modalBodyText.text =
                         $"City: {cityName}   ·   Treasury: {session.MoneyDeben} Deben   ·   Contracts: {session.CompletedMissionCount}/{MissionBoardCatalog.All.Count}";
                     AddPrimaryButton("Resume Journey", CloseModal);
+                    if (_game.Guide != null && !_game.Guide.TutorialCompleted)
+                    {
+                        bool paused = _game.Guide.TutorialPaused;
+                        AddSecondaryButton(paused ? "Resume Pharaoh's Guide" : "Pause Pharaoh's Guide", () =>
+                        {
+                            if (paused) _game.Guide.ResumeTutorial();
+                            else _game.Guide.PauseTutorial();
+                            RefreshModal();
+                        });
+                        AddSecondaryButton("Skip All Guide Steps", () => { _game.Guide.SkipTutorialAll(); CloseModal(); });
+                    }
+                    AddSecondaryButton("Replay Pharaoh's Guide", () => { _game.ReplayTutorial(); CloseModal(); });
+                    AddSecondaryButton($"Free Play (Unlimited Capacity): {(_game.Settings.FreePlayUnlimitedCapacity ? "ON" : "OFF")}", () =>
+                    {
+                        _game.Settings.FreePlayUnlimitedCapacity = !_game.Settings.FreePlayUnlimitedCapacity;
+                        _game.Settings.Save();
+                        _game.ApplySettings();
+                        RefreshModal();
+                    });
+                    AddSecondaryButton("Grant +500 Deben (Free Play)", () =>
+                    {
+                        _game.Session.GrantDebugDeben(500);
+                        RefreshModal();
+                    });
                     AddSecondaryButton("Cargo & Inventory", () => { _activeModal = ModalKind.Inventory; RefreshModal(); });
                     AddSecondaryButton("Travel Overview", () => { _settingsReturnModal = ModalKind.PauseMenu; _activeModal = ModalKind.TravelMap; RefreshModal(); });
                     AddSecondaryButton("Controls Guide", () => { _settingsReturnModal = ModalKind.PauseMenu; _activeModal = ModalKind.ControlsGuide; RefreshModal(); });
@@ -724,17 +1070,190 @@ namespace RoadsOfThePharaohs
                     AddSecondaryButton("Cancel", () => { _activeModal = ModalKind.PauseMenu; RefreshModal(); });
                     break;
             }
+            _game?.NotifyGuideImmediateRefresh();
+        }
+
+        private void BuildMissionBoardGrid(PharaohRoadSession session)
+        {
+            var missions = MissionBoardCatalog.All;
+            for (int i = 0; i < missions.Count; i += 2)
+            {
+                var row = CreateHorizontalRow(246f);
+                row.GetComponent<Image>().color = Color.clear;
+
+                BuildMissionCard(row.transform, missions[i], session, new Vector2(0f, 0f), new Vector2(0.492f, 1f));
+                if (i + 1 < missions.Count)
+                {
+                    BuildMissionCard(row.transform, missions[i + 1], session, new Vector2(0.508f, 0f), new Vector2(1f, 1f));
+                }
+            }
+        }
+
+        private void BuildMissionCard(Transform parent, MissionDefinition def, PharaohRoadSession session, Vector2 aMin, Vector2 aMax)
+        {
+            var st = session.GetMissionState(def.Id);
+            Color border = st.Status switch
+            {
+                MissionStatus.Active => EgyptianUiTheme.GoldAccent,
+                MissionStatus.Completed => EgyptianUiTheme.SuccessGreen,
+                MissionStatus.Failed => EgyptianUiTheme.WarningTerracotta,
+                _ => EgyptianUiTheme.CopperAccent
+            };
+
+            var card = EgyptianUiTheme.CreateFramedPanel(parent, $"MissionCard_{def.Id}", aMin, aMax, Vector2.zero, Vector2.zero,
+                EgyptianUiTheme.PapyrusBg, border, _catalog != null ? _catalog.uiPanelBeigeLight : null, true);
+
+            // Top 46%: Framed Mission Illustration + status & reward overlay badges
+            Sprite missionArt = _cardArt != null ? _cardArt.GetMissionSprite(def.Id) : null;
+            var artFrame = EgyptianUiTheme.CreateCardArtwork(card.transform, "Art", missionArt,
+                EgyptianUiTheme.WarmBrownPanel, border,
+                new Vector2(0.02f, 0.54f), new Vector2(0.98f, 0.97f), Vector2.zero, Vector2.zero, preserveAspect: false);
+
+            string statusLabel = st.Status switch
+            {
+                MissionStatus.Active => "ACTIVE",
+                MissionStatus.Completed => "DONE",
+                MissionStatus.Failed => "RETRY",
+                _ => "AVAILABLE"
+            };
+            Color statusBg = st.Status switch
+            {
+                MissionStatus.Active => EgyptianUiTheme.SuccessGreen,
+                MissionStatus.Completed => EgyptianUiTheme.NileBlue,
+                MissionStatus.Failed => EgyptianUiTheme.WarningTerracotta,
+                _ => EgyptianUiTheme.DarkBrownBg
+            };
+            var statusChip = EgyptianUiTheme.CreateFramedPanel(artFrame.transform, "StatusChip",
+                new Vector2(0.03f, 0.72f), new Vector2(0.36f, 0.94f), Vector2.zero, Vector2.zero,
+                statusBg, EgyptianUiTheme.GoldAccent, null, false);
+            EgyptianUiTheme.CreateText(statusChip.transform, "Lbl", _font, statusLabel, 12,
+                EgyptianUiTheme.ParchmentText, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, FontStyle.Bold);
+
+            string timedPart = def.TimeLimitSeconds > 0f ? $" · {Mathf.RoundToInt(def.TimeLimitSeconds)}s" : string.Empty;
+            var rewardChip = EgyptianUiTheme.CreateFramedPanel(artFrame.transform, "RewardChip",
+                new Vector2(0.60f, 0.72f), new Vector2(0.97f, 0.94f), Vector2.zero, Vector2.zero,
+                EgyptianUiTheme.DarkBrownBg, EgyptianUiTheme.GoldAccent, null, false);
+            EgyptianUiTheme.CreateText(rewardChip.transform, "Lbl", _font, $"+{def.RewardDeben}d{timedPart}", 12,
+                EgyptianUiTheme.GoldAccent, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, FontStyle.Bold);
+
+            // Bottom 54%: Small Cargo icon + Title, Route, Concise Objective, Action Button
+            Sprite cargoSprite = _cardArt != null ? _cardArt.GetCargoSprite(def.PrimaryCargo) : null;
+            EgyptianUiTheme.CreateCardArtwork(card.transform, "CargoThumb", cargoSprite,
+                EgyptianUiTheme.PapyrusInset, EgyptianUiTheme.CopperAccent,
+                new Vector2(0.025f, 0.25f), new Vector2(0.155f, 0.50f), Vector2.zero, Vector2.zero, preserveAspect: true);
+
+            string orig = KingdomCatalog.GetCity(def.OriginCity).DisplayName;
+            string dest = KingdomCatalog.GetCity(def.DestinationCity).DisplayName;
+            EgyptianUiTheme.CreateText(card.transform, "Title", _font, $"{def.Title}  ({orig} -> {dest})", 15,
+                EgyptianUiTheme.InkDark, TextAnchor.MiddleLeft,
+                new Vector2(0.17f, 0.40f), new Vector2(0.98f, 0.52f), Vector2.zero, Vector2.zero, FontStyle.Bold);
+
+            EgyptianUiTheme.CreateText(card.transform, "Desc", _font, def.Description, 13,
+                new Color(0.26f, 0.19f, 0.13f, 1f), TextAnchor.UpperLeft,
+                new Vector2(0.17f, 0.22f), new Vector2(0.98f, 0.40f), Vector2.zero, Vector2.zero);
+
+            string actionLabel = st.Status switch
+            {
+                MissionStatus.Active => "Active Contract",
+                MissionStatus.Completed => "Completed (+Reward Paid)",
+                MissionStatus.Failed => "Retry Contract",
+                _ => "Accept Contract"
+            };
+            Action onClick = () =>
+            {
+                if (st.Status == MissionStatus.Completed) ShowToast($"{def.Title} is already completed!", ToastKind.Info);
+                else { _game.UiAcceptMission(def.Id); RefreshModal(); }
+            };
+            if (st.Status == MissionStatus.Active || st.Status == MissionStatus.Completed)
+            {
+                EgyptianUiTheme.CreateSecondaryButton(card.transform, "ActionBtn", _font, actionLabel,
+                    new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.20f), Vector2.zero, Vector2.zero, 14, onClick, _catalog);
+            }
+            else
+            {
+                var acceptBtn = EgyptianUiTheme.CreatePrimaryButton(card.transform, "ActionBtn", _font, actionLabel,
+                    new Vector2(0.03f, 0.04f), new Vector2(0.97f, 0.20f), Vector2.zero, Vector2.zero, 14, onClick, _catalog);
+                if (!_modalSpotlightTargets.ContainsKey(GuideUiControlId.MissionBoardAccept))
+                {
+                    _modalSpotlightTargets[GuideUiControlId.MissionBoardAccept] = acceptBtn.GetComponent<RectTransform>();
+                }
+            }
+        }
+
+        private void AddStationPortraitBanner(Sprite portrait, string title, string specialtyText)
+        {
+            var banner = CreateHorizontalRow(102f);
+            banner.GetComponent<Image>().color = new Color(0.19f, 0.13f, 0.09f, 0.94f);
+            var outline = banner.AddComponent<Outline>();
+            outline.effectColor = EgyptianUiTheme.GoldAccent;
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            EgyptianUiTheme.CreateCardArtwork(banner.transform, "Portrait", portrait,
+                EgyptianUiTheme.WarmBrownPanel, EgyptianUiTheme.GoldAccent,
+                new Vector2(0.01f, 0.07f), new Vector2(0.14f, 0.93f), Vector2.zero, Vector2.zero, preserveAspect: true);
+
+            EgyptianUiTheme.CreateText(banner.transform, "BannerTitle", _font, title, 18,
+                EgyptianUiTheme.GoldAccent, TextAnchor.MiddleLeft,
+                new Vector2(0.16f, 0.54f), new Vector2(0.98f, 0.92f), Vector2.zero, Vector2.zero, FontStyle.Bold);
+            EgyptianUiTheme.CreateText(banner.transform, "BannerDesc", _font, specialtyText, 14,
+                EgyptianUiTheme.ParchmentText, TextAnchor.UpperLeft,
+                new Vector2(0.16f, 0.08f), new Vector2(0.98f, 0.52f), Vector2.zero, Vector2.zero);
+        }
+
+        private void AddLivestockPreviewRow()
+        {
+            var row = CreateHorizontalRow(78f);
+            row.GetComponent<Image>().color = new Color(0.20f, 0.15f, 0.10f, 0.90f);
+
+            Sprite goatsArt = _cardArt != null ? _cardArt.GetCargoSprite(CargoType.Livestock, alternateCattle: false) : null;
+            Sprite cattleArt = _cardArt != null ? _cardArt.GetCargoSprite(CargoType.Livestock, alternateCattle: true) : null;
+
+            EgyptianUiTheme.CreateCardArtwork(row.transform, "GoatsIcon", goatsArt,
+                EgyptianUiTheme.WarmBrownPanel, EgyptianUiTheme.CopperAccent,
+                new Vector2(0.02f, 0.08f), new Vector2(0.11f, 0.92f), Vector2.zero, Vector2.zero, preserveAspect: true);
+            EgyptianUiTheme.CreateText(row.transform, "GoatsLbl", _font, "Egyptian Goats (Pen Transport)", 15,
+                EgyptianUiTheme.ParchmentText, TextAnchor.MiddleLeft,
+                new Vector2(0.13f, 0f), new Vector2(0.49f, 1f), Vector2.zero, Vector2.zero, FontStyle.Bold);
+
+            EgyptianUiTheme.CreateCardArtwork(row.transform, "CattleIcon", cattleArt,
+                EgyptianUiTheme.WarmBrownPanel, EgyptianUiTheme.CopperAccent,
+                new Vector2(0.51f, 0.08f), new Vector2(0.60f, 0.92f), Vector2.zero, Vector2.zero, preserveAspect: true);
+            EgyptianUiTheme.CreateText(row.transform, "CattleLbl", _font, "Horned Nile Cattle (Pen Transport)", 15,
+                EgyptianUiTheme.ParchmentText, TextAnchor.MiddleLeft,
+                new Vector2(0.62f, 0f), new Vector2(0.98f, 1f), Vector2.zero, Vector2.zero, FontStyle.Bold);
+        }
+
+        private static string GetMerchantTitle(CityId city, StationKind kind)
+        {
+            MerchantSpecialty spec = CardArtKeys.GetMerchantSpecialty(city, kind == StationKind.LivestockPen);
+            string cName = KingdomCatalog.GetCity(city).DisplayName;
+            return spec switch
+            {
+                MerchantSpecialty.GrainAgriculture => $"{cName} Grain & Harvest Steward",
+                MerchantSpecialty.TimberCopper => $"{cName} Cedar & Copper Trader",
+                MerchantSpecialty.Livestock => $"{cName} Livestock Overseer",
+                _ => $"{cName} Royal Bazaar Merchant"
+            };
         }
 
         private void AddMarketBuyRow(string cargoName, CargoType type, int unitPrice)
         {
-            var row = CreateHorizontalRow(48f);
+            var row = CreateHorizontalRow(56f);
+            Sprite icon = _cardArt != null ? _cardArt.GetCargoSprite(type) : null;
+            EgyptianUiTheme.CreateCardArtwork(row.transform, "Icon", icon,
+                EgyptianUiTheme.WarmBrownPanel, EgyptianUiTheme.GoldAccent,
+                new Vector2(0.01f, 0.08f), new Vector2(0.08f, 0.92f), Vector2.zero, Vector2.zero, preserveAspect: true);
             EgyptianUiTheme.CreateText(row.transform, "Name", _font, $"{cargoName} ({unitPrice}d)", 17,
                 EgyptianUiTheme.ParchmentText, TextAnchor.MiddleLeft,
-                new Vector2(0f, 0f), new Vector2(0.46f, 1f), new Vector2(6f, 0f), Vector2.zero, FontStyle.Bold);
-            EgyptianUiTheme.CreatePrimaryButton(row.transform, "Buy1", _font, $"+1 ({unitPrice}d)",
+                new Vector2(0.095f, 0f), new Vector2(0.46f, 1f), new Vector2(4f, 0f), Vector2.zero, FontStyle.Bold);
+            var buy1Btn = EgyptianUiTheme.CreatePrimaryButton(row.transform, "Buy1", _font, $"+1 ({unitPrice}d)",
                 new Vector2(0.47f, 0.08f), new Vector2(0.72f, 0.92f), Vector2.zero, Vector2.zero, 16,
                 () => { _game.PlayUiClick(); _game.UiBuy(_modalCity, type, 1); RefreshModal(); }, _catalog);
+            var targetCargo = _game?.Session?.ActiveMissionDef?.PrimaryCargo ?? CargoType.Grain;
+            if (type == targetCargo || !_modalSpotlightTargets.ContainsKey(GuideUiControlId.MarketBuyPrimary))
+            {
+                _modalSpotlightTargets[GuideUiControlId.MarketBuyPrimary] = buy1Btn.GetComponent<RectTransform>();
+            }
             EgyptianUiTheme.CreatePrimaryButton(row.transform, "Buy3", _font, $"+3 ({unitPrice * 3}d)",
                 new Vector2(0.74f, 0.08f), new Vector2(1f, 0.92f), Vector2.zero, Vector2.zero, 16,
                 () => { _game.PlayUiClick(); _game.UiBuy(_modalCity, type, 3); RefreshModal(); }, _catalog);
@@ -776,7 +1295,8 @@ namespace RoadsOfThePharaohs
                 new Vector2(0.03f, 0.67f), new Vector2(0.97f, 0.82f), Vector2.zero, Vector2.zero,
                 pct >= 95 ? EgyptianUiTheme.WarningTerracotta : EgyptianUiTheme.SuccessGreen, _catalog,
                 out var fillRt, out var fillImg, out var barLbl);
-            EgyptianUiTheme.SetProgressBar(fillRt, fillImg, barLbl, used, max, $"{used} / {max} ({pct}% FULL · {rem} free)");
+            EgyptianUiTheme.SetProgressBar(fillRt, fillImg, barLbl, used, max,
+                hold.UnlimitedCapacity ? $"{used}u · UNLIMITED CAP" : $"{used} / {max} ({pct}% FULL · {rem} free)");
 
             float rowTop = 0.64f;
             float rowH = 0.12f;
@@ -792,24 +1312,38 @@ namespace RoadsOfThePharaohs
                 float yMin = yMax - rowH + 0.01f;
                 shown++;
 
-                string badge = type switch
-                {
-                    CargoType.Grain => "[GRN]",
-                    CargoType.Timber => "[TMB]",
-                    CargoType.Copper => "[CPR]",
-                    CargoType.Livestock => "[LIV]",
-                    _ => "[SOL]"
-                };
+                Sprite icon = _cardArt != null ? _cardArt.GetCargoSprite(type) : null;
+                EgyptianUiTheme.CreateCardArtwork(card.transform, $"Icon_{type}", icon,
+                    EgyptianUiTheme.PapyrusInset, EgyptianUiTheme.CopperAccent,
+                    new Vector2(0.03f, yMin), new Vector2(0.14f, yMax), Vector2.zero, Vector2.zero, preserveAspect: true);
+
                 EgyptianUiTheme.CreateText(card.transform, $"Row_{type}", _font,
-                    $"{badge} {info.DisplayName}: {qty} ({qty * info.WeightUnits}u)", 15,
+                    $"{info.DisplayName}: {qty} ({qty * info.WeightUnits}u)", 15,
                     EgyptianUiTheme.InkDark, TextAnchor.MiddleLeft,
-                    new Vector2(0.03f, yMin), new Vector2(0.68f, yMax), Vector2.zero, Vector2.zero, FontStyle.Bold);
+                    new Vector2(0.16f, yMin), new Vector2(0.56f, yMax), Vector2.zero, Vector2.zero, FontStyle.Bold);
 
                 CargoType capturedType = type;
                 var mvBtn = EgyptianUiTheme.CreatePrimaryButton(card.transform, $"Move_{type}", _font, $"{moveVerb}",
-                    new Vector2(0.70f, yMin), new Vector2(0.97f, yMax), Vector2.zero, Vector2.zero, 13,
+                    new Vector2(0.57f, yMin), new Vector2(0.79f, yMax), Vector2.zero, Vector2.zero, 13,
                     () => { _game.PlayUiClick(); _game.UiTransferSingle(hold, moveTarget, capturedType, 1); RefreshModal(); }, _catalog);
                 _modalDynamicItems.Add(mvBtn.gameObject);
+
+                var dropBtn = EgyptianUiTheme.CreateSecondaryButton(card.transform, $"Drop_{type}", _font, "Drop",
+                    new Vector2(0.80f, yMin), new Vector2(0.97f, yMax), Vector2.zero, Vector2.zero, 13,
+                    () => { _game.PlayUiClick(); _game.UiDiscardSingle(hold, capturedType, 1); RefreshModal(); }, _catalog);
+                _modalDynamicItems.Add(dropBtn.gameObject);
+
+                var guideCargo = _game?.Session?.ActiveMissionDef?.PrimaryCargo ?? CargoType.Grain;
+                if (hold == _game?.Session?.Satchel && moveTarget == _game?.Session?.CartHold &&
+                    (type == guideCargo || !_modalSpotlightTargets.ContainsKey(GuideUiControlId.InventoryTransferToCart)))
+                {
+                    _modalSpotlightTargets[GuideUiControlId.InventoryTransferToCart] = mvBtn.GetComponent<RectTransform>();
+                }
+                else if (hold == _game?.Session?.CartHold && moveTarget == _game?.Session?.BoatHold &&
+                    (type == guideCargo || !_modalSpotlightTargets.ContainsKey(GuideUiControlId.InventoryTransferToBoat)))
+                {
+                    _modalSpotlightTargets[GuideUiControlId.InventoryTransferToBoat] = mvBtn.GetComponent<RectTransform>();
+                }
             }
 
             if (shown == 0)
@@ -829,15 +1363,26 @@ namespace RoadsOfThePharaohs
                 new Vector2(0f, 0.82f), new Vector2(1f, 1f), new Vector2(12f, 0f), new Vector2(-12f, -4f), FontStyle.Bold);
 
             string summary =
-                $"Total Units Delivered: {session.TotalDeliveredUnits}\n" +
-                $"Total Market Units Sold: {session.TotalSoldUnits}\n" +
-                $"Total Revenue & Rewards: {session.TotalEarnedDeben} Deben\n" +
-                $"Grain: {session.GetDeliveredCount(CargoType.Grain)}  ·  Timber: {session.GetDeliveredCount(CargoType.Timber)}  ·  Copper: {session.GetDeliveredCount(CargoType.Copper)}\n" +
-                $"Livestock: {session.GetDeliveredCount(CargoType.Livestock)}  ·  Soldiers: {session.GetDeliveredCount(CargoType.Soldiers)}";
+                $"Total Delivered: {session.TotalDeliveredUnits}   ·   Sold: {session.TotalSoldUnits}   ·   Earned: {session.TotalEarnedDeben} Deben";
+            EgyptianUiTheme.CreateText(card.transform, "DeliveredSummary", _font, summary, 14,
+                EgyptianUiTheme.InkDark, TextAnchor.MiddleLeft,
+                new Vector2(0.04f, 0.62f), new Vector2(0.96f, 0.80f), Vector2.zero, Vector2.zero, FontStyle.Bold);
 
-            EgyptianUiTheme.CreateText(card.transform, "DeliveredSummary", _font, summary, 15,
-                EgyptianUiTheme.InkDark, TextAnchor.UpperLeft,
-                new Vector2(0.04f, 0.08f), new Vector2(0.96f, 0.78f), Vector2.zero, Vector2.zero);
+            CargoType[] types = { CargoType.Grain, CargoType.Timber, CargoType.Copper, CargoType.Livestock, CargoType.Soldiers };
+            string[] shortNames = { "Grain", "Timber", "Copper", "Animals", "Troops" };
+            for (int i = 0; i < types.Length; i++)
+            {
+                float x0 = 0.03f + i * 0.19f;
+                float x1 = x0 + 0.175f;
+                Sprite sp = _cardArt != null ? _cardArt.GetCargoSprite(types[i]) : null;
+                EgyptianUiTheme.CreateCardArtwork(card.transform, $"DelIcon_{types[i]}", sp,
+                    EgyptianUiTheme.PapyrusInset, EgyptianUiTheme.CopperAccent,
+                    new Vector2(x0, 0.24f), new Vector2(x1, 0.58f), Vector2.zero, Vector2.zero, preserveAspect: true);
+                EgyptianUiTheme.CreateText(card.transform, $"DelCnt_{types[i]}", _font,
+                    $"{shortNames[i]}\n{session.GetDeliveredCount(types[i])}", 12,
+                    EgyptianUiTheme.InkDark, TextAnchor.MiddleCenter,
+                    new Vector2(x0, 0.03f), new Vector2(x1, 0.24f), Vector2.zero, Vector2.zero, FontStyle.Bold);
+            }
         }
 
         private void BuildTravelMapView(PharaohRoadSession session)
@@ -877,9 +1422,14 @@ namespace RoadsOfThePharaohs
 
                 Color border = isDest ? EgyptianUiTheme.GoldAccent : (isHere ? EgyptianUiTheme.SuccessGreen : EgyptianUiTheme.CopperAccent);
                 var card = EgyptianUiTheme.CreateFramedPanel(_modalCustomContainer, $"CityCard_{order[i]}",
-                    new Vector2(0.18f, yMin), new Vector2(0.82f, yMax), Vector2.zero, Vector2.zero,
+                    new Vector2(0.17f, yMin), new Vector2(0.83f, yMax), Vector2.zero, Vector2.zero,
                     EgyptianUiTheme.PapyrusBg, border, _catalog != null ? _catalog.uiPanelBeigeLight : null, true);
                 _modalDynamicItems.Add(card);
+
+                Sprite cityArt = _cardArt != null ? _cardArt.GetCitySprite(order[i]) : null;
+                EgyptianUiTheme.CreateCardArtwork(card.transform, "CityVista", cityArt,
+                    EgyptianUiTheme.WarmBrownPanel, border,
+                    new Vector2(0.015f, 0.08f), new Vector2(0.32f, 0.92f), Vector2.zero, Vector2.zero, preserveAspect: false);
 
                 string tags = "";
                 if (isHere) tags += " [YOU ARE HERE]";
@@ -887,12 +1437,29 @@ namespace RoadsOfThePharaohs
                 if (isDest) tags += " [DESTINATION]";
                 if (isDone) tags += " [DELIVERED]";
 
-                EgyptianUiTheme.CreateText(card.transform, "CityName", _font, $"{cMeta.DisplayName.ToUpperInvariant()}{tags}", 17,
+                int cg = KingdomCatalog.GetBuyPrice(order[i], CargoType.Grain);
+                int sg = KingdomCatalog.GetSellPrice(order[i], CargoType.Grain);
+                int cc = KingdomCatalog.GetBuyPrice(order[i], CargoType.Copper);
+                int sc = KingdomCatalog.GetSellPrice(order[i], CargoType.Copper);
+
+                bool showFastTravel = !IsInMainMenu && _settingsReturnModal != ModalKind.MainMenu && !isHere;
+                float textRight = showFastTravel ? 0.76f : 0.98f;
+                EgyptianUiTheme.CreateText(card.transform, "CityName", _font, $"{cMeta.DisplayName.ToUpperInvariant()}{tags}", 16,
                     EgyptianUiTheme.InkDark, TextAnchor.UpperLeft,
-                    new Vector2(0.03f, 0.48f), new Vector2(0.97f, 0.94f), Vector2.zero, Vector2.zero, FontStyle.Bold);
-                EgyptianUiTheme.CreateText(card.transform, "Specialty", _font, cMeta.Specialty, 14,
-                    new Color(0.32f, 0.24f, 0.16f, 1f), TextAnchor.LowerLeft,
-                    new Vector2(0.03f, 0.08f), new Vector2(0.97f, 0.48f), Vector2.zero, Vector2.zero);
+                    new Vector2(0.34f, 0.56f), new Vector2(textRight, 0.93f), Vector2.zero, Vector2.zero, FontStyle.Bold);
+                EgyptianUiTheme.CreateText(card.transform, "Specialty", _font,
+                    $"{cMeta.Specialty}\nMarket: Grain {cg}/{sg}d · Copper {cc}/{sc}d", 13,
+                    new Color(0.28f, 0.21f, 0.14f, 1f), TextAnchor.UpperLeft,
+                    new Vector2(0.34f, 0.06f), new Vector2(textRight, 0.56f), Vector2.zero, Vector2.zero);
+
+                if (showFastTravel)
+                {
+                    CityId capturedCity = order[i];
+                    var goBtn = EgyptianUiTheme.CreatePrimaryButton(card.transform, $"FastTravel_{capturedCity}", _font, "Travel Here",
+                        new Vector2(0.77f, 0.18f), new Vector2(0.98f, 0.82f), Vector2.zero, Vector2.zero, 14,
+                        () => { _game.PlayUiClick(); _game.FastTravelToCity(capturedCity); }, _catalog);
+                    _modalDynamicItems.Add(goBtn.gameObject);
+                }
             }
 
             var backBtn = EgyptianUiTheme.CreatePrimaryButton(_modalCustomContainer, "MapBackBtn", _font, "Back",
@@ -937,8 +1504,90 @@ namespace RoadsOfThePharaohs
                 () => { s.VibrationEnabled = !s.VibrationEnabled; ApplyAndRefreshSettings(); });
             AddSecondaryButton($"On-Screen Touch Controls: {(_input.TouchControlsEnabled ? "ON" : "OFF")}",
                 () => { _input.TouchControlsEnabled = !_input.TouchControlsEnabled; ApplyAndRefreshSettings(); });
+            string gModeName = (GuidanceMode)s.GuidanceMode switch
+            {
+                GuidanceMode.Hint => "Hint (Compass & Markers)",
+                GuidanceMode.Off => "Off",
+                _ => "Guided (Full Tutorial & Spotlight)"
+            };
+            AddSecondaryButton($"Pharaoh's Guide Mode: {gModeName}",
+                () => { s.GuidanceMode = (s.GuidanceMode + 1) % 3; ApplyAndRefreshSettings(); });
+            AddSecondaryButton($"Free Play (Unlimited Capacity): {(s.FreePlayUnlimitedCapacity ? "ON" : "OFF")}",
+                () => { s.FreePlayUnlimitedCapacity = !s.FreePlayUnlimitedCapacity; ApplyAndRefreshSettings(); });
 
             AddPrimaryButton("Save & Back", () => { s.Save(); _activeModal = _settingsReturnModal; RefreshModal(); });
+            _game?.NotifyGuideImmediateRefresh();
+        }
+
+        private void BuildControlsGuideCards(InputBindingLabels bindings)
+        {
+            var desk = InputBindingLabels.DesktopDefault;
+            AddControlGuideCard(
+                "ANDROID TOUCH — ON FOOT",
+                "• MOVE (Lower-Left Joystick): Drag thumb to walk; push toward outer ring to sprint (or hold RUN).\n" +
+                "• Camera Orbit: Drag anywhere on the right half of the screen smoothly.\n" +
+                "• USE / TRADE / WAREHOUSE (Lower-Right): Tap when beside a merchant, harbor, warehouse, or board.\n" +
+                "• MOUNT CART / BOARD BOAT: Appears automatically beside bottom-right action button when in range.",
+                highlight: bindings.TouchMode);
+
+            AddControlGuideCard(
+                "ANDROID TOUCH — OX-CART & NILE BOAT",
+                "• Steering Pedals (Lower-Left): Hold < LEFT or RIGHT > to steer wheels or felucca rudder.\n" +
+                "• Throttles (Lower-Right): Hold GO / SAIL to advance, REV to back up, BRAKE to slow smoothly.\n" +
+                "• EXIT VEHICLE: Tap to dismount the Ox-Cart or disembark cleanly at any glowing Nile pier.",
+                highlight: bindings.TouchMode);
+
+            AddControlGuideCard(
+                "WINDOWS PC — KEYBOARD & MOUSE",
+                $"• Movement & Vehicles: {desk.MoveLabel} (hold {desk.RunKey} to sprint on foot, {desk.BrakeKey} to brake vehicles).\n" +
+                $"• Camera Orbit: Hold Right Mouse Button + Drag.\n" +
+                $"• Interact / Mount: {desk.InteractKey} (station interact / dismount) · {desk.VehicleKey} (quick mount / exit vehicle).\n" +
+                $"• Shortcuts: {desk.CargoKey} / Tab = Cargo & Inventory   ·   {desk.MapKey} = Travel Overview   ·   Esc = Pause / Back.",
+                highlight: !bindings.TouchMode);
+        }
+
+        private void AddControlGuideCard(string title, string details, bool highlight)
+        {
+            var card = EgyptianUiTheme.CreateFramedPanel(_modalListContainer, "CtrlCard", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
+                EgyptianUiTheme.PapyrusBg, highlight ? EgyptianUiTheme.GoldAccent : EgyptianUiTheme.CopperAccent,
+                _catalog != null ? _catalog.uiPanelBeigeLight : null, true);
+            var le = card.AddComponent<LayoutElement>();
+            le.minHeight = 134f;
+            le.preferredHeight = 138f;
+            _modalDynamicItems.Add(card);
+
+            string tag = highlight ? $"{title}  [ACTIVE]" : title;
+            EgyptianUiTheme.CreateText(card.transform, "CtrlTitle", _font, tag, 17,
+                EgyptianUiTheme.InkDark, TextAnchor.MiddleLeft,
+                new Vector2(0f, 0.72f), new Vector2(1f, 1f), new Vector2(14f, 0f), new Vector2(-14f, -4f), FontStyle.Bold);
+
+            EgyptianUiTheme.CreateText(card.transform, "CtrlBody", _font, details, 15,
+                new Color(0.20f, 0.14f, 0.09f, 1f), TextAnchor.UpperLeft,
+                new Vector2(0f, 0.04f), new Vector2(1f, 0.72f), new Vector2(14f, 4f), new Vector2(-14f, 0f));
+        }
+
+        private Button CreateTrackedPrimaryButton(string label, Action onClick)
+        {
+            var btn = EgyptianUiTheme.CreatePrimaryButton(_modalListContainer, "ModalPrimary", _font, label,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, 18,
+                () => { _game?.PlayUiClick(); onClick?.Invoke(); }, _catalog);
+            var le = btn.gameObject.AddComponent<LayoutElement>();
+            le.minHeight = 48f;
+            le.preferredHeight = 50f;
+            _modalDynamicItems.Add(btn.gameObject);
+            return btn;
+        }
+
+        private Button CreateTrackedSecondaryButton(string label, Action onClick)
+        {
+            var btn = EgyptianUiTheme.CreateSecondaryButton(_modalListContainer, "ModalSecondary", _font, label,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, 17,
+                () => { _game?.PlayUiClick(); onClick?.Invoke(); }, _catalog);
+            var le = btn.gameObject.AddComponent<LayoutElement>();
+            le.minHeight = 46f;
+            le.preferredHeight = 48f;
+            _modalDynamicItems.Add(btn.gameObject);
+            return btn;
         }
 
         private void ApplyAndRefreshSettings()
@@ -1045,24 +1694,27 @@ namespace RoadsOfThePharaohs
                 new Vector2(0.58f, 0.10f), new Vector2(0.68f, 0.90f), Vector2.zero, Vector2.zero, 16,
                 () => { _game?.PlayUiClick(); ToggleInventoryModal(); }, _catalog);
             _btnCargoLabel = cargoBtn.GetComponentInChildren<Text>();
+            _btnCargoRt = cargoBtn.GetComponent<RectTransform>();
 
             var mapBtn = EgyptianUiTheme.CreateSecondaryButton(topBar.transform, "BtnMap", _font, "MAP",
                 new Vector2(0.69f, 0.10f), new Vector2(0.78f, 0.90f), Vector2.zero, Vector2.zero, 16,
                 () => { _game?.PlayUiClick(); ToggleTravelMapModal(); }, _catalog);
             _btnMapLabel = mapBtn.GetComponentInChildren<Text>();
+            _btnMapRt = mapBtn.GetComponent<RectTransform>();
 
-            EgyptianUiTheme.CreatePrimaryButton(topBar.transform, "BtnMissions", _font, "MISSIONS",
+            var missionsBtn = EgyptianUiTheme.CreatePrimaryButton(topBar.transform, "BtnMissions", _font, "MISSIONS",
                 new Vector2(0.79f, 0.10f), new Vector2(0.90f, 0.90f), Vector2.zero, Vector2.zero, 16,
                 () => { _game?.PlayUiClick(); OpenMissionBoard(); }, _catalog);
+            _btnMissionsRt = missionsBtn.GetComponent<RectTransform>();
 
             EgyptianUiTheme.CreateSecondaryButton(topBar.transform, "BtnPause", _font, "MENU",
                 new Vector2(0.91f, 0.10f), new Vector2(0.99f, 0.90f), Vector2.zero, Vector2.zero, 16,
                 () => { _game?.PlayUiClick(); HandleEscapeOrPause(); }, _catalog);
 
-            // Collapsible Mission Tracker (Top-Left: width 410px, never touches centered Compass)
+            // Collapsible Mission Tracker (Top-Left: width 432px, never touches centered Compass)
             var trackerGo = EgyptianUiTheme.CreateFramedPanel(_hudGameplayRoot.transform, "MissionTrackerCard",
                 new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(18f, -260f), new Vector2(428f, -74f),
+                new Vector2(18f, -270f), new Vector2(450f, -74f),
                 EgyptianUiTheme.DarkBrownBg, EgyptianUiTheme.GoldAccent,
                 _catalog != null ? _catalog.uiPanelBrown : null, true);
             _trackerRect = trackerGo.GetComponent<RectTransform>();
@@ -1082,13 +1734,20 @@ namespace RoadsOfThePharaohs
             bodyRt.anchorMin = Vector2.zero; bodyRt.anchorMax = Vector2.one;
             bodyRt.offsetMin = new Vector2(12f, 8f); bodyRt.offsetMax = new Vector2(-12f, -42f);
 
+            _trackerArtGo = EgyptianUiTheme.CreateCardArtwork(_trackerBodyGo.transform, "TrackerArt", null,
+                EgyptianUiTheme.WarmBrownPanel, EgyptianUiTheme.GoldAccent,
+                new Vector2(0f, 0.30f), new Vector2(0f, 0.96f), new Vector2(0f, 0f), new Vector2(60f, 0f), preserveAspect: false);
+            _trackerArtImg = _trackerArtGo.transform.Find("ArtImage")?.GetComponent<Image>();
+
             _trackerRouteText = EgyptianUiTheme.CreateText(_trackerBodyGo.transform, "TrackerRoute", _font, "THEBES -> ABYDOS", 15,
                 EgyptianUiTheme.GoldAccent, TextAnchor.UpperLeft,
-                new Vector2(0f, 0.78f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, FontStyle.Bold);
+                new Vector2(0f, 0.78f), new Vector2(1f, 1f), new Vector2(68f, 0f), Vector2.zero, FontStyle.Bold);
+            _trackerRouteRt = _trackerRouteText.rectTransform;
 
             _trackerStepText = EgyptianUiTheme.CreateText(_trackerBodyGo.transform, "TrackerStep", _font, "Loading...", 16,
                 EgyptianUiTheme.ParchmentText, TextAnchor.UpperLeft,
-                new Vector2(0f, 0.28f), new Vector2(1f, 0.78f), Vector2.zero, Vector2.zero);
+                new Vector2(0f, 0.28f), new Vector2(1f, 0.78f), new Vector2(68f, 0f), Vector2.zero);
+            _trackerStepRt = _trackerStepText.rectTransform;
 
             EgyptianUiTheme.CreateProgressBar(_trackerBodyGo.transform, "TrackerBar", _font,
                 new Vector2(0f, 0f), new Vector2(1f, 0.24f), Vector2.zero, Vector2.zero,
@@ -1144,9 +1803,10 @@ namespace RoadsOfThePharaohs
 
             _modalRoot = EgyptianUiTheme.CreateFramedPanel(_safeRoot, "ModalRoot",
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(-520f, -380f), new Vector2(520f, 380f),
+                new Vector2(-540f, -390f), new Vector2(540f, 390f),
                 EgyptianUiTheme.WarmBrownPanel, EgyptianUiTheme.GoldAccent,
                 _catalog != null ? _catalog.uiPanelBrown : null, true);
+            _modalRootRt = _modalRoot.GetComponent<RectTransform>();
 
             _modalTitleText = EgyptianUiTheme.CreateText(_modalRoot.transform, "ModalTitle", _font, "Title", 25,
                 EgyptianUiTheme.GoldAccent, TextAnchor.MiddleCenter,
@@ -1195,6 +1855,59 @@ namespace RoadsOfThePharaohs
             customGo.SetActive(false);
 
             _modalRoot.SetActive(false);
+
+            // UI Spotlight Overlay placed right above modals/HUD, strictly below Royal Advisor card
+            _spotlight = gameObject.AddComponent<UiSpotlightController>();
+            _spotlight.Initialize(_safeRoot);
+
+            BuildPharaohGuidePanel(_safeRoot);
+            for (int i = 0; i < _toastSlots.Count; i++)
+            {
+                if (_toastSlots[i].Root != null) _toastSlots[i].Root.transform.SetAsLastSibling();
+            }
+        }
+
+        private void BuildPharaohGuidePanel(Transform parent)
+        {
+            var panel = EgyptianUiTheme.CreateFramedPanel(parent, "PharaohGuidePanel",
+                new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-516f, -280f), new Vector2(-18f, -74f),
+                EgyptianUiTheme.DarkBrownBg, EgyptianUiTheme.GoldAccent,
+                _catalog != null ? _catalog.uiPanelBrown : null, true);
+            _guidePanelRt = panel.GetComponent<RectTransform>();
+
+            _guideStageText = EgyptianUiTheme.CreateText(panel.transform, "GuideStage", _font, "PHARAOH'S GUIDE", 15,
+                EgyptianUiTheme.GoldAccent, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -36f), new Vector2(-216f, -6f), FontStyle.Bold);
+
+            _guideStepBadgeText = EgyptianUiTheme.CreateText(panel.transform, "GuideStepBadge", _font, "Step 1/12", 14,
+                EgyptianUiTheme.ParchmentText, TextAnchor.MiddleRight,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-212f, -36f), new Vector2(-104f, -6f), FontStyle.Bold);
+
+            _guideSkipBtn = EgyptianUiTheme.CreateSecondaryButton(panel.transform, "BtnGuideSkip", _font, "Skip",
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-96f, -36f), new Vector2(-46f, -8f), 13,
+                () => { _game?.PlayUiClick(); _game?.SkipGuideStep(); }, _catalog);
+
+            var colBtn = EgyptianUiTheme.CreateSecondaryButton(panel.transform, "BtnGuideCollapse", _font, "-",
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-42f, -36f), new Vector2(-8f, -8f), 17,
+                ToggleGuideCollapsed, _catalog);
+            _guideCollapseBtnText = colBtn.GetComponentInChildren<Text>();
+
+            _guideBodyGo = new GameObject("GuideBody");
+            _guideBodyGo.transform.SetParent(panel.transform, false);
+            var bodyRt = _guideBodyGo.AddComponent<RectTransform>();
+            bodyRt.anchorMin = Vector2.zero; bodyRt.anchorMax = Vector2.one;
+            bodyRt.offsetMin = new Vector2(12f, 8f); bodyRt.offsetMax = new Vector2(-12f, -40f);
+
+            _guideInstructionText = EgyptianUiTheme.CreateText(_guideBodyGo.transform, "GuideInstruction", _font, "", 16,
+                EgyptianUiTheme.ParchmentText, TextAnchor.UpperLeft,
+                new Vector2(0f, 0.44f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero, FontStyle.Bold);
+
+            _guideActionText = EgyptianUiTheme.CreateText(_guideBodyGo.transform, "GuideActionHint", _font, "", 13,
+                EgyptianUiTheme.GoldAccent, TextAnchor.LowerLeft,
+                new Vector2(0f, 0f), new Vector2(1f, 0.44f), Vector2.zero, Vector2.zero);
+
+            panel.SetActive(false);
         }
 
         private void BuildTouchControls(Transform parent)
@@ -1208,8 +1921,8 @@ namespace RoadsOfThePharaohs
             var dragGo = new GameObject("CameraDragZone");
             dragGo.transform.SetParent(_touchRoot.transform, false);
             var drt = dragGo.AddComponent<RectTransform>();
-            drt.anchorMin = new Vector2(0.42f, 0f);
-            drt.anchorMax = new Vector2(1f, 0.84f);
+            drt.anchorMin = new Vector2(0.36f, 0f);
+            drt.anchorMax = new Vector2(1f, 0.88f);
             drt.offsetMin = Vector2.zero; drt.offsetMax = Vector2.zero;
             dragGo.AddComponent<Image>().color = new Color(0f, 0f, 0f, 0.001f);
             dragGo.AddComponent<TouchCameraDragZone>().InputTarget = _input;
@@ -1221,17 +1934,21 @@ namespace RoadsOfThePharaohs
             frt.anchorMin = Vector2.zero; frt.anchorMax = Vector2.one; frt.offsetMin = Vector2.zero; frt.offsetMax = Vector2.zero;
 
             var joyBg = EgyptianUiTheme.CreateFramedPanel(_touchFootRoot.transform, "JoystickBase",
-                Vector2.zero, Vector2.zero, new Vector2(36f, 34f), new Vector2(226f, 224f),
-                new Color(0.14f, 0.10f, 0.07f, 0.65f), EgyptianUiTheme.CopperAccent, null, true);
+                Vector2.zero, Vector2.zero, new Vector2(28f, 26f), new Vector2(256f, 254f),
+                new Color(0.14f, 0.10f, 0.07f, 0.70f), EgyptianUiTheme.CopperAccent, null, true);
+            EgyptianUiTheme.CreateText(joyBg.transform, "JoyLabel", _font, "MOVE", 14,
+                EgyptianUiTheme.ParchmentText, TextAnchor.LowerCenter,
+                Vector2.zero, Vector2.one, new Vector2(0f, 8f), Vector2.zero, FontStyle.Bold, false);
             var knob = EgyptianUiTheme.CreateFramedPanel(joyBg.transform, "JoystickKnob",
-                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-36f, -36f), new Vector2(36f, 36f),
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-38f, -38f), new Vector2(38f, 38f),
                 EgyptianUiTheme.GoldAccent, EgyptianUiTheme.InkDark, null, false);
             var jc = joyBg.AddComponent<TouchJoystickZone>();
             jc.InputTarget = _input;
             jc.Knob = knob.GetComponent<RectTransform>();
+            _touchJoystickRt = joyBg.GetComponent<RectTransform>();
 
             CreateHoldButton(_touchFootRoot.transform, "BtnTouchRun", "RUN", Vector2.zero, Vector2.zero,
-                new Vector2(242f, 38f), new Vector2(342f, 134f),
+                new Vector2(272f, 38f), new Vector2(372f, 134f),
                 EgyptianUiTheme.SecondaryButtonFill, EgyptianUiTheme.ParchmentText,
                 held => _input.SetTouchRun(held));
 
@@ -1245,6 +1962,7 @@ namespace RoadsOfThePharaohs
                 EgyptianUiTheme.NileBlue, EgyptianUiTheme.GoldAccent, EgyptianUiTheme.ParchmentText, 18,
                 () => _input.TriggerTouchVehicle(), _catalog != null ? _catalog.uiButtonBlue : null);
             _touchQuickBoardGo = boardBtn.gameObject;
+            _touchQuickBoardRt = _touchQuickBoardGo.GetComponent<RectTransform>();
             _touchQuickBoardText = boardBtn.GetComponentInChildren<Text>();
             _touchQuickBoardGo.SetActive(false);
 
@@ -1256,25 +1974,26 @@ namespace RoadsOfThePharaohs
 
             CreateHoldButton(_touchVehicleRoot.transform, "BtnSteerLeft", "< LEFT", Vector2.zero, Vector2.zero,
                 new Vector2(32f, 40f), new Vector2(166f, 146f),
-                EgyptianUiTheme.SecondaryButtonFill, EgyptianUiTheme.ParchmentText, held => _input.SetTouchSteer(held ? -1f : 0f));
+                EgyptianUiTheme.SecondaryButtonFill, EgyptianUiTheme.ParchmentText, held => _input.SetTouchLeft(held));
             CreateHoldButton(_touchVehicleRoot.transform, "BtnSteerRight", "RIGHT >", Vector2.zero, Vector2.zero,
                 new Vector2(180f, 40f), new Vector2(314f, 146f),
-                EgyptianUiTheme.SecondaryButtonFill, EgyptianUiTheme.ParchmentText, held => _input.SetTouchSteer(held ? 1f : 0f));
+                EgyptianUiTheme.SecondaryButtonFill, EgyptianUiTheme.ParchmentText, held => _input.SetTouchRight(held));
 
             CreateHoldButton(_touchVehicleRoot.transform, "BtnBrake", "BRAKE", new Vector2(1f, 0f), new Vector2(1f, 0f),
                 new Vector2(-468f, 40f), new Vector2(-342f, 134f),
                 new Color(0.44f, 0.28f, 0.14f, 0.92f), EgyptianUiTheme.ParchmentText, held => _input.SetTouchBrake(held));
             CreateHoldButton(_touchVehicleRoot.transform, "BtnReverse", "REV", new Vector2(1f, 0f), new Vector2(1f, 0f),
                 new Vector2(-328f, 40f), new Vector2(-198f, 134f),
-                EgyptianUiTheme.WarningTerracotta, EgyptianUiTheme.ParchmentText, held => _input.SetTouchAccel(held ? -1f : 0f));
+                EgyptianUiTheme.WarningTerracotta, EgyptianUiTheme.ParchmentText, held => _input.SetTouchReverse(held));
             CreateHoldButton(_touchVehicleRoot.transform, "BtnAccel", "GO / SAIL", new Vector2(1f, 0f), new Vector2(1f, 0f),
                 new Vector2(-184f, 40f), new Vector2(-32f, 152f),
-                EgyptianUiTheme.SuccessGreen, EgyptianUiTheme.ParchmentText, held => _input.SetTouchAccel(held ? 1f : 0f));
+                EgyptianUiTheme.SuccessGreen, EgyptianUiTheme.ParchmentText, held => _input.SetTouchForward(held));
 
-            EgyptianUiTheme.CreateButton(_touchVehicleRoot.transform, "BtnExitVehicle", _font, "EXIT VEHICLE",
+            var exitBtn = EgyptianUiTheme.CreateButton(_touchVehicleRoot.transform, "BtnExitVehicle", _font, "EXIT VEHICLE",
                 new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-214f, 168f), new Vector2(-32f, 256f),
                 EgyptianUiTheme.NileBlue, EgyptianUiTheme.GoldAccent, EgyptianUiTheme.ParchmentText, 18,
                 () => _input.TriggerTouchVehicle(), _catalog != null ? _catalog.uiButtonBlue : null);
+            _touchExitVehicleRt = exitBtn.GetComponent<RectTransform>();
         }
 
         private void CreateHoldButton(Transform parent, string name, string label, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, Color bg, Color textCol, Action<bool> onHold)

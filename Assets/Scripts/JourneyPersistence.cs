@@ -19,13 +19,15 @@ namespace RoadsOfThePharaohs
             PharaohRoadSession session,
             Vector3 playerPos, float playerYaw,
             Vector3 cartPos, float cartYaw,
-            Vector3 boatPos, float boatYaw)
+            Vector3 boatPos, float boatYaw,
+            PharaohGuideEngine guide = null)
         {
             if (session == null) return;
             var snap = session.ExportSnapshot(
                 playerPos.x, playerPos.y, playerPos.z, playerYaw,
                 cartPos.x, cartPos.y, cartPos.z, cartYaw,
                 boatPos.x, boatPos.y, boatPos.z, boatYaw);
+            guide?.WriteToSnapshot(snap);
             PlayerPrefs.SetString(SavePrefKey, JsonUtility.ToJson(snap));
             PlayerPrefs.Save();
         }

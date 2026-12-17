@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7536b429fe34c3e7f9ff69f995dfc910, type: 3}
+  m_Name: CardVisualCatalog
+  m_EditorClassIdentifier: 
+  merchantGrain: {fileID: 21300000, guid: fda66f2d816ec9fe299a1723f2159044, type: 3}
+  merchantLivestock: {fileID: 21300000, guid: 3eb68c52465ec6d22a2e8e299f9566c9, type: 3}
+  merchantTimberCopper: {fileID: 21300000, guid: 5eea79af6133a90b59a22b56b8e15bbc, type: 3}
+  merchantGeneral: {fileID: 21300000, guid: ce9b29678510d55db9ab6e8e3c8e8413, type: 3}
+  missionGrainDelivery: {fileID: 21300000, guid: 65a06456ec249d70b8e5ef2378d4fa47, type: 3}
+  missionLivestockTransport: {fileID: 21300000, guid: efdeee12f341cecefa7042c2914b9e22, type: 3}
+  missionTimberCopper: {fileID: 21300000, guid: ecb841e14e370fa1a9768698483f7d44, type: 3}
+  missionMilitaryReinforcement: {fileID: 21300000, guid: f7cae9d085f23a1208dbca98d9bb8bc7, type: 3}
+  missionUrgentDelivery: {fileID: 21300000, guid: b2a472ef85961d76f80894da1bd09f65, type: 3}
+  missionMarketProcurement: {fileID: 21300000, guid: 7ac2e3473f38ff8fcbcfce4f407dacb9, type: 3}
+  cargoGrain: {fileID: 21300000, guid: 9a7c0669583740284a647681e07a697d, type: 3}
+  cargoTimber: {fileID: 21300000, guid: adf6b574fe4a266e1a88614ca39ead6a, type: 3}
+  cargoCopper: {fileID: 21300000, guid: 7d380e726b561203fa47af792ce7ba70, type: 3}
+  cargoGoats: {fileID: 21300000, guid: bdbb6742636614f1db4385b5afc09570, type: 3}
+  cargoCattle: {fileID: 21300000, guid: e8bbe0e89ac733c86bbd5a98b0189ccd, type: 3}
+  cargoMilitary: {fileID: 21300000, guid: 1e2bc85370ba9416d99db66fe9605dd5, type: 3}
+  cityEdfu: {fileID: 21300000, guid: 590a0d6639233bc6baaed655783a4b14, type: 3}
+  cityThebes: {fileID: 21300000, guid: 85e6e9038cd8568eeaa75be0a26a95d6, type: 3}
+  cityAbydos: {fileID: 21300000, guid: cd98c69eb2fa01f8c92d177bf46ff7be, type: 3}
+  cityMemphis: {fileID: 21300000, guid: c277382a54ee15756bc615d60425d198, type: 3}

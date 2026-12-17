@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Compile Include="../Assets/Scripts/GameDataModels.cs" />
+    <Compile Include="../Assets/Scripts/PharaohGuideModel.cs" />
     <Compile Include="RoadsOfThePharaohsTests.cs" />
   </ItemGroup>
 

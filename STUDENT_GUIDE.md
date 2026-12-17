@@ -58,7 +58,11 @@ This guide explains the codebase in plain, presentation-ready language so every 
 |---|---|---|
 | `Assets/Scripts/EgyptianUiTheme.cs` | Visual design palette, sprite helper, `Screen.safeArea`, `GameSettingsData` | Papyrus/warm-brown/gold theme consistency, anchor-scaled bars, `PlayerPrefs` JSON persistence |
 | `Assets/Scripts/NavigationGuideUi.cs` | Top compass strip and pooled screen markers | 3D-to-2D projection (`Camera.WorldToScreenPoint`), viewport clamping, zero runtime `Destroy`/`Instantiate` churn |
-| `Assets/Scripts/JourneyPersistence.cs` | Saves/restores session + world positions | Clean serialization of pure `SessionSnapshot` for Main Menu `Continue Journey` |
+| `Assets/Scripts/JourneyPersistence.cs` | Saves/restores session, guide progress & world positions | Clean serialization of pure `SessionSnapshot` for Main Menu `Continue Journey` |
+| `Assets/Scripts/CardVisualCatalog.cs` | Centralized offline sprite registry for 20 card images | `ScriptableObject` references + `SpriteAtlas` packing with zero network dependency |
+| `Assets/Scripts/PharaohGuideModel.cs` | Pure-C# 12-step action-validated tutorial & 6-contract resolver | Event-driven `OnStateChanged` step gating (`Guided`/`Hint`/`Off`), touch vs. PC binding labels |
+| `Assets/Scripts/WorldGuidanceIndicator.cs` | Single dominant 3D world marker (arrow, ring, beam, chevrons) | `PrimitiveType.Cube`-only IL2CPP-safe geometry & pooled route breadcrumbs |
+| `Assets/Scripts/UiSpotlightController.cs` | Dynamic UI highlight frame & modal scrim overlay | `GetWorldCorners` → `SafeAreaRoot` coordinate projection with pulsing gold border |
 
 ### How the HUD Gets Mission State Without Wasting Frame Time
 - `PharaohRoadSession` maintains an integer `StateVersion` incremented whenever money, cargo, missions, or deliveries change, plus a pure C# method `GetActiveObjectiveStep(CityId)` that decides whether the player currently needs to acquire goods at the origin city or deliver/sell them at the destination.

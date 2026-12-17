@@ -282,5 +282,368 @@ namespace RoadsOfThePharaohs.Tests
             Assert.That(postReloadReplay, Is.False);
             Assert.That(reloaded.MoneyDeben, Is.EqualTo(expectedMoney - (3 * 15)));
         }
+
+        [Test]
+        public void CardArtKeys_MapsAllEntitiesToValidUniqueResourcePaths()
+        {
+            var missionKeys = new System.Collections.Generic.HashSet<string>();
+            foreach (var def in MissionBoardCatalog.All)
+            {
+                string key = CardArtKeys.GetMissionArtKey(def.Id);
+                Assert.That(key, Does.StartWith("CardArt/Missions/"));
+                Assert.That(missionKeys.Add(key), Is.True, $"Duplicate mission art key for {def.Id}");
+            }
+            Assert.That(missionKeys.Count, Is.EqualTo(6));
+
+            var cityKeys = new System.Collections.Generic.HashSet<string>();
+            foreach (var c in KingdomCatalog.AllCities)
+            {
+                string key = CardArtKeys.GetCityArtKey(c.Id);
+                Assert.That(key, Does.StartWith("CardArt/Cities/"));
+                Assert.That(cityKeys.Add(key), Is.True);
+            }
+            Assert.That(cityKeys.Count, Is.EqualTo(4));
+
+            var cargoKeys = new System.Collections.Generic.HashSet<string>();
+            foreach (CargoType ct in System.Enum.GetValues(typeof(CargoType)))
+            {
+                Assert.That(cargoKeys.Add(CardArtKeys.GetCargoArtKey(ct, false)), Is.True);
+            }
+            Assert.That(cargoKeys.Add(CardArtKeys.GetCargoArtKey(CargoType.Livestock, true)), Is.True);
+            Assert.That(cargoKeys.Count, Is.EqualTo(6));
+
+            var merchantKeys = new System.Collections.Generic.HashSet<string>();
+            foreach (MerchantSpecialty ms in System.Enum.GetValues(typeof(MerchantSpecialty)))
+            {
+                Assert.That(merchantKeys.Add(CardArtKeys.GetMerchantArtKey(ms)), Is.True);
+            }
+            Assert.That(merchantKeys.Count, Is.EqualTo(4));
+        }
+
+        [Test]
+        public void PharaohGuide_AllTwelveTutorialSteps_AdvanceOnlyOnValidActions()
+        {
+            var session = new PharaohRoadSession();
+            var guide = new PharaohGuideEngine();
+            guide.ResetForNewJourney(GuidanceMode.Guided);
+            var bindings = InputBindingLabels.DesktopDefault;
+            var snap = new GuideValidationSnapshot { CurrentCity = CityId.Thebes, TransportMode = TransportMode.OnFoot };
+
+            // Step 1: Orientation
+            var s1 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s1.StepNumber, Is.EqualTo(1));
+            Assert.That(s1.TotalSteps, Is.EqualTo(12));
+            Assert.That(s1.IsTutorialActive, Is.True);
+
+            snap.PlayerMovedDistance = 3f;
+            snap.CameraRotatedDegrees = 18f;
+            var s2 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s2.StepNumber, Is.EqualTo(2));
+
+            // Step 2 -> 3: Approach Thebes Market
+            snap.NearbyStationTarget = ObjectiveStationTarget.CityMarket;
+            var s3 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s3.StepNumber, Is.EqualTo(3));
+            Assert.That(s3.TargetKind, Is.EqualTo(GuideTargetKind.NpcMerchant));
+
+            // Step 3 -> 4: Open Market -> spotlight switches to MarketBuyPrimary
+            snap.IsMarketOpen = true;
+            var s4 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s4.StepNumber, Is.EqualTo(4));
+            Assert.That(s4.SpotlightControl, Is.EqualTo(GuideUiControlId.MarketBuyPrimary));
+
+            // Step 4 -> 5: Buy 3 Grain
+            Assert.That(session.TryBuyCommodity(CityId.Thebes, CargoType.Grain, 3, session.Satchel, out _), Is.True);
+            var s5 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s5.StepNumber, Is.EqualTo(5));
+            Assert.That(s5.SpotlightControl, Is.EqualTo(GuideUiControlId.HudCargoButton));
+
+            // Step 5 -> 6: Open Cargo Inventory -> spotlight switches to InventoryTransferToCart
+            snap.IsMarketOpen = false;
+            snap.IsInventoryOpen = true;
+            var s6 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s6.StepNumber, Is.EqualTo(6));
+            Assert.That(s6.SpotlightControl, Is.EqualTo(GuideUiControlId.InventoryTransferToCart));
+
+            // Step 6 -> 7: Load onto Ox-Cart
+            Assert.That(session.TransferAll(session.Satchel, session.CartHold), Is.EqualTo(3));
+            snap.IsInventoryOpen = false;
+            var s7 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s7.StepNumber, Is.EqualTo(7));
+            Assert.That(s7.TargetKind, Is.EqualTo(GuideTargetKind.OxCart));
+
+            // Step 7 -> 8: Mount Ox-Cart
+            snap.TransportMode = TransportMode.DrivingCart;
+            var s8 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s8.StepNumber, Is.EqualTo(8));
+            Assert.That(s8.TargetStation, Is.EqualTo(ObjectiveStationTarget.HarborTransfer));
+
+            // Step 8 -> 9: Arrive Thebes Harbor
+            snap.IsAtThebesHarbor = true;
+            var s9 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s9.StepNumber, Is.EqualTo(9));
+
+            // Step 9 -> 10: Transfer Grain into Nile Boat
+            Assert.That(session.TransferAll(session.CartHold, session.BoatHold), Is.EqualTo(3));
+            var s10 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s10.StepNumber, Is.EqualTo(10));
+            Assert.That(s10.TargetKind, Is.EqualTo(GuideTargetKind.NileBoat));
+
+            // Step 10 -> 11: Board Nile Boat
+            snap.TransportMode = TransportMode.SailingBoat;
+            var s11 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s11.StepNumber, Is.EqualTo(11));
+            Assert.That(s11.TargetCity, Is.EqualTo(CityId.Abydos));
+
+            // Step 11 -> 12: Enter Abydos Harbor -> Deliver at Warehouse
+            snap.CurrentCity = CityId.Abydos;
+            snap.IsAtDestinationHarbor = true;
+            snap.TransportMode = TransportMode.OnFoot;
+            var s12 = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(s12.StepNumber, Is.EqualTo(12));
+            Assert.That(s12.TargetStation, Is.EqualTo(ObjectiveStationTarget.WarehouseDelivery));
+
+            // Completing mission completes tutorial
+            Assert.That(session.DeliverRelevantCargoAtCity(CityId.Abydos, out bool completedNow, out _), Is.EqualTo(3));
+            Assert.That(completedNow, Is.True);
+            var done = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(guide.TutorialCompleted, Is.True);
+            Assert.That(done.IsTutorialActive, Is.False);
+        }
+
+        [Test]
+        public void PharaohGuide_DoesNotAdvanceOnFailedBuyInvalidTransferOrFullInventory()
+        {
+            var brokeSession = new PharaohRoadSession(startingMoney: 10); // Grain costs 12d at Thebes
+            var guide = new PharaohGuideEngine();
+            guide.ResetForNewJourney(GuidanceMode.Guided);
+            var bindings = InputBindingLabels.DesktopDefault;
+            var snap = new GuideValidationSnapshot
+            {
+                CurrentCity = CityId.Thebes,
+                PlayerMovedDistance = 5f,
+                CameraRotatedDegrees = 30f,
+                NearbyStationTarget = ObjectiveStationTarget.CityMarket,
+                IsMarketOpen = true
+            };
+
+            // Advances to Step 4 (Buy 3 Grain) and stops there
+            var step = guide.Evaluate(brokeSession, in snap, in bindings);
+            Assert.That(step.StepNumber, Is.EqualTo(4));
+
+            // Failed buy due to insufficient money leaves step at 4
+            Assert.That(brokeSession.TryBuyCommodity(CityId.Thebes, CargoType.Grain, 1, brokeSession.Satchel, out _), Is.False);
+            Assert.That(guide.Evaluate(brokeSession, in snap, in bindings).StepNumber, Is.EqualTo(4));
+
+            // Full satchel blocks purchase -> still does not advance
+            var richSession = new PharaohRoadSession(startingMoney: 500);
+            Assert.That(richSession.TryBuyCommodity(CityId.Thebes, CargoType.Timber, 8, richSession.Satchel, out _), Is.True); // 16/16 capacity
+            var guide2 = new PharaohGuideEngine();
+            guide2.ResetForNewJourney(GuidanceMode.Guided);
+            Assert.That(guide2.Evaluate(richSession, in snap, in bindings).StepNumber, Is.EqualTo(4));
+            Assert.That(richSession.TryBuyCommodity(CityId.Thebes, CargoType.Grain, 1, richSession.Satchel, out _), Is.False);
+            Assert.That(guide2.Evaluate(richSession, in snap, in bindings).StepNumber, Is.EqualTo(4));
+
+            // Valid Grain purchase advances to Step 5/6, then fill Cart with Soldiers so Grain cannot transfer to Cart -> stays at Step 6
+            var transferSession = new PharaohRoadSession(startingMoney: 500);
+            Assert.That(transferSession.TryBuyCommodity(CityId.Thebes, CargoType.Grain, 3, transferSession.Satchel, out _), Is.True);
+            Assert.That(transferSession.TryCollectSpecialUnit(CargoType.Soldiers, 12, transferSession.CartHold, out _), Is.True); // 24/24 Cart full
+            var snapInv = snap;
+            snapInv.IsMarketOpen = false;
+            snapInv.IsInventoryOpen = true;
+            var guide3 = new PharaohGuideEngine();
+            guide3.ResetForNewJourney(GuidanceMode.Guided);
+            Assert.That(guide3.Evaluate(transferSession, in snapInv, in bindings).StepNumber, Is.EqualTo(6));
+            Assert.That(transferSession.TryTransferItem(transferSession.Satchel, transferSession.CartHold, CargoType.Grain, 1), Is.False);
+            Assert.That(guide3.Evaluate(transferSession, in snapInv, in bindings).StepNumber, Is.EqualTo(6));
+        }
+
+        [Test]
+        public void PharaohGuide_PauseResumeSkipReplayAndModes_WorkReliably()
+        {
+            var session = new PharaohRoadSession();
+            var guide = new PharaohGuideEngine();
+            guide.ResetForNewJourney(GuidanceMode.Guided);
+            var bindings = InputBindingLabels.DesktopDefault;
+            var snap = new GuideValidationSnapshot { CurrentCity = CityId.Thebes };
+
+            Assert.That(guide.Evaluate(session, in snap, in bindings).StepNumber, Is.EqualTo(1));
+
+            guide.SkipCurrentStep();
+            Assert.That(guide.TutorialStepIndex, Is.EqualTo(1));
+            Assert.That(guide.Evaluate(session, in snap, in bindings).StepNumber, Is.EqualTo(2));
+
+            guide.PauseTutorial();
+            var paused = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(paused.IsPaused, Is.True);
+            Assert.That(paused.UseSpotlight, Is.False);
+
+            // Actions do not advance while paused even when evaluated
+            snap.PlayerMovedDistance = 10f;
+            snap.CameraRotatedDegrees = 50f;
+            snap.IsMarketOpen = true;
+            guide.Evaluate(session, in snap, in bindings);
+            Assert.That(guide.TutorialStepIndex, Is.EqualTo(1));
+
+            guide.ResumeTutorial();
+            guide.Mode = GuidanceMode.Hint;
+            snap.IsMarketOpen = false; // World view should show active guidance ring/arrow in Hint mode
+            var hintEval = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(hintEval.IsPaused, Is.False);
+            Assert.That(hintEval.UseSpotlight, Is.False);
+            Assert.That(hintEval.UseWorldGuidance, Is.True);
+
+            guide.Mode = GuidanceMode.Off;
+            var offEval = guide.Evaluate(session, in snap, in bindings);
+            Assert.That(offEval.IsVisible, Is.False);
+            Assert.That(offEval.UseWorldGuidance, Is.False);
+
+            guide.ReplayTutorial();
+            Assert.That(guide.Mode, Is.EqualTo(GuidanceMode.Guided));
+            Assert.That(guide.TutorialCompleted, Is.False);
+            Assert.That(guide.TutorialStepIndex, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void PharaohGuide_DynamicMultiMissionAndInputModes_BindCorrectLabelsAndTargets()
+        {
+            var session = new PharaohRoadSession();
+            var guide = new PharaohGuideEngine();
+            guide.SkipTutorialAll();
+
+            // Android touch labels must never instruct player to press keyboard E
+            var touchBindings = InputBindingLabels.AndroidTouchDefault;
+            Assert.That(session.AcceptMission("m_livestock_edfu", out _), Is.True);
+            var snapThebes = new GuideValidationSnapshot
+            {
+                CurrentCity = CityId.Thebes,
+                NearbyStationTarget = ObjectiveStationTarget.LivestockPen,
+                DistanceToActiveWorldTarget = 2.0f
+            };
+            var livestockGuide = guide.Evaluate(session, in snapThebes, in touchBindings);
+            Assert.That(livestockGuide.IsVisible, Is.True);
+            Assert.That(livestockGuide.IsTutorialActive, Is.False);
+            Assert.That(livestockGuide.TargetStation, Is.EqualTo(ObjectiveStationTarget.LivestockPen));
+            Assert.That(livestockGuide.SpotlightControl, Is.EqualTo(GuideUiControlId.InteractAction));
+            Assert.That(livestockGuide.ActionHintText, Does.Not.Contain("Press E"));
+
+            // Collect 2 Livestock -> destination flips to Edfu (inter-city river travel)
+            Assert.That(session.TryCollectSpecialUnit(CargoType.Livestock, 2, session.BoatHold, out _), Is.True);
+            var pcBindings = InputBindingLabels.DesktopDefault;
+            var travelGuide = guide.Evaluate(session, in snapThebes, in pcBindings);
+            Assert.That(travelGuide.TargetCity, Is.EqualTo(CityId.Thebes)); // Head to harbor / board boat
+            Assert.That(travelGuide.TargetStation, Is.EqualTo(ObjectiveStationTarget.HarborTransfer));
+
+            // Arrived on boat -> directs to Edfu harbor; arriving ashore -> Edfu LivestockPen
+            var snapBoat = new GuideValidationSnapshot { CurrentCity = CityId.Abydos, TransportMode = TransportMode.SailingBoat };
+            var sailGuide = guide.Evaluate(session, in snapBoat, in pcBindings);
+            Assert.That(sailGuide.TargetCity, Is.EqualTo(CityId.Edfu));
+
+            // Timber & Copper trade mission -> targets Abydos Market then Memphis Market
+            Assert.That(session.AcceptMission("m_trade_memphis", out _), Is.True);
+            var snapAbydos = new GuideValidationSnapshot { CurrentCity = CityId.Abydos, IsMarketOpen = true };
+            var tradeGuide = guide.Evaluate(session, in snapAbydos, in pcBindings);
+            Assert.That(tradeGuide.SpotlightControl, Is.EqualTo(GuideUiControlId.MarketBuyPrimary));
+
+            // Military mission -> MilitaryPost target
+            Assert.That(session.AcceptMission("m_military_memphis", out _), Is.True);
+            var milGuide = guide.Evaluate(session, in snapThebes, in pcBindings);
+            Assert.That(milGuide.TargetStation, Is.EqualTo(ObjectiveStationTarget.MilitaryPost));
+        }
+
+        [Test]
+        public void PharaohGuide_SaveRestore_PreservesCompletedAndInProgressTutorial()
+        {
+            var session = new PharaohRoadSession();
+            var guide = new PharaohGuideEngine();
+            guide.ResetForNewJourney(GuidanceMode.Guided);
+            guide.SkipCurrentStep();
+            guide.SkipCurrentStep();
+            guide.PauseTutorial();
+
+            var snap = session.ExportSnapshot();
+            guide.WriteToSnapshot(snap);
+
+            var restoredSession = new PharaohRoadSession();
+            Assert.That(restoredSession.RestoreFromSnapshot(snap), Is.True);
+            var restoredGuide = new PharaohGuideEngine();
+            restoredGuide.RestoreFromSnapshot(snap, restoredSession);
+            Assert.That(restoredGuide.TutorialCompleted, Is.False);
+            Assert.That(restoredGuide.TutorialStepIndex, Is.EqualTo(2));
+            Assert.That(restoredGuide.TutorialPaused, Is.True);
+
+            // Now complete initial mission and verify completed tutorial persists
+            Assert.That(restoredSession.TryBuyCommodity(CityId.Thebes, CargoType.Grain, 3, restoredSession.BoatHold, out _), Is.True);
+            Assert.That(restoredSession.DeliverRelevantCargoAtCity(CityId.Abydos, out bool comp, out _), Is.EqualTo(3));
+            Assert.That(comp, Is.True);
+            restoredGuide.ResumeTutorial();
+            restoredGuide.Evaluate(restoredSession, new GuideValidationSnapshot { CurrentCity = CityId.Abydos }, InputBindingLabels.DesktopDefault);
+            Assert.That(restoredGuide.TutorialCompleted, Is.True);
+
+            var doneSnap = restoredSession.ExportSnapshot();
+            restoredGuide.WriteToSnapshot(doneSnap);
+            var thirdGuide = new PharaohGuideEngine();
+            thirdGuide.RestoreFromSnapshot(doneSnap, restoredSession);
+            Assert.That(thirdGuide.TutorialCompleted, Is.True);
+        }
+
+        [Test]
+        public void AutoHold_SpillsPurchasesAndSpecialsAcrossHoldsAndAllowsDiscard()
+        {
+            var session = new PharaohRoadSession(startingMoney: 600);
+            // Satchel has 14/16u (2u free), CartHold has 24u free -> buying 3 Grain routes cleanly onto Ox-Cart
+            Assert.That(session.TryBuyCommodity(CityId.Thebes, CargoType.Grain, 14, session.Satchel, out _), Is.True);
+            Assert.That(session.TryBuyCommodityAutoHold(CityId.Thebes, CargoType.Grain, 3, out string label, out _), Is.True);
+            Assert.That(session.Satchel.GetQuantity(CargoType.Grain), Is.EqualTo(14));
+            Assert.That(session.CartHold.GetQuantity(CargoType.Grain), Is.EqualTo(3));
+            Assert.That(label, Is.EqualTo("Ox-Cart"));
+
+            // Fill CartHold to 22/24u (2u free) + Satchel still has 2u free -> buying 3 Grain combines both
+            Assert.That(session.TryBuyCommodity(CityId.Thebes, CargoType.Grain, 19, session.CartHold, out _), Is.True);
+            Assert.That(session.TryBuyCommodity(CityId.Thebes, CargoType.Grain, 34, session.BoatHold, out _), Is.False); // out of money check or use Timber/Soldiers to fill BoatHold
+            Assert.That(session.TryCollectSpecialAutoHold(CargoType.Soldiers, 17, session.BoatHold, out _, out _), Is.True); // 34/36 BoatHold (only 2u free)
+            Assert.That(session.TryBuyCommodityAutoHold(CityId.Thebes, CargoType.Grain, 5, out string splitLabel, out _), Is.True);
+            Assert.That(splitLabel, Is.EqualTo("Combined Holds"));
+            Assert.That(session.Satchel.GetQuantity(CargoType.Grain), Is.EqualTo(16));
+            Assert.That(session.CartHold.GetQuantity(CargoType.Grain), Is.EqualTo(24));
+
+            // Discard removes unwanted items cleanly to free space for Livestock -> Boat
+            Assert.That(session.TryDiscardCargo(session.BoatHold, CargoType.Soldiers, 17), Is.True);
+            Assert.That(session.TryCollectSpecialAutoHold(CargoType.Livestock, 8, session.CartHold, out string lvLabel, out _), Is.True);
+            Assert.That(lvLabel, Is.EqualTo("Nile Boat"));
+            Assert.That(session.BoatHold.GetQuantity(CargoType.Livestock), Is.EqualTo(8));
+            Assert.That(session.TryDiscardCargo(session.BoatHold, CargoType.Livestock, 3), Is.True);
+            Assert.That(session.BoatHold.GetQuantity(CargoType.Livestock), Is.EqualTo(5));
+        }
+
+        [Test]
+        public void UnlimitedCapacityMode_RemovesHoldRestrictions()
+        {
+            var session = new PharaohRoadSession(startingMoney: 2000);
+            session.SetUnlimitedCapacity(true);
+
+            Assert.That(session.TryBuyCommodityAutoHold(CityId.Thebes, CargoType.Timber, 25, out string label, out _), Is.True);
+            Assert.That(label, Is.EqualTo("Satchel"));
+            Assert.That(session.Satchel.GetQuantity(CargoType.Timber), Is.EqualTo(25));
+            Assert.That(session.Satchel.RemainingCapacityUnits, Is.GreaterThan(100));
+
+            Assert.That(session.TryCollectSpecialAutoHold(CargoType.Soldiers, 30, session.CartHold, out string milLabel, out _), Is.True);
+            Assert.That(milLabel, Is.EqualTo("Ox-Cart"));
+            Assert.That(session.CartHold.GetQuantity(CargoType.Soldiers), Is.EqualTo(30));
+        }
+
+        [Test]
+        public void LivestockDelivery_AutoMatchesDestinationContractAtEdfu()
+        {
+            var session = new PharaohRoadSession();
+            // Even when Grain for Abydos is still active, collecting 2 Livestock and delivering at Edfu completes Royal Herd to Edfu!
+            Assert.That(session.ActiveMissionId, Is.EqualTo("m_agri_abydos"));
+            Assert.That(session.TryCollectSpecialAutoHold(CargoType.Livestock, 2, session.CartHold, out _, out _), Is.True);
+            int delivered = session.DeliverRelevantCargoAtCity(CityId.Edfu, out bool completed, out _);
+            Assert.That(delivered, Is.EqualTo(2));
+            Assert.That(completed, Is.True);
+            Assert.That(session.GetMissionState("m_livestock_edfu").Status, Is.EqualTo(MissionStatus.Completed));
+            Assert.That(session.MoneyDeben, Is.EqualTo(260 + 110));
+        }
     }
 }

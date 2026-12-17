@@ -233,7 +233,7 @@ namespace RoadsOfThePharaohs
             var go = EgyptianUiTheme.CreateFramedPanel(
                 _safeRoot, name,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(-78f, -22f), new Vector2(78f, 22f),
+                new Vector2(-94f, -25f), new Vector2(94f, 25f),
                 bgColor, borderColor, null, raycast: false);
             go.SetActive(false);
 
@@ -273,9 +273,7 @@ namespace RoadsOfThePharaohs
             if (screenPos.z < 0f)
             {
                 screenPos.x = Screen.width - screenPos.x;
-                screenPos.y = Screen.height - screenPos.y;
-                // Keep behind-target indicator clamped cleanly near bottom edge
-                screenPos.y = 90f;
+                screenPos.y = Screen.height * 0.30f;
             }
 
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_safeRoot, screenPos, null, out Vector2 localPt))
@@ -285,14 +283,16 @@ namespace RoadsOfThePharaohs
             }
 
             Rect safeRect = _safeRoot.rect;
-            float halfW = safeRect.width * 0.5f - 96f;
-            float halfH = safeRect.height * 0.5f - 105f;
+            float halfW = safeRect.width * 0.5f - 108f;
+            float topLimit = safeRect.height * 0.5f - 150f;
+            // Keep screen markers clearly above lower-left/right touch controls
+            float bottomLimit = -safeRect.height * 0.5f + 270f;
             if (halfW < 40f) halfW = 40f;
-            if (halfH < 40f) halfH = 40f;
+            if (topLimit < bottomLimit + 40f) bottomLimit = -topLimit;
 
             if (!clampToEdges)
             {
-                if (Mathf.Abs(localPt.x) > halfW || Mathf.Abs(localPt.y) > halfH)
+                if (Mathf.Abs(localPt.x) > halfW || localPt.y > topLimit || localPt.y < bottomLimit)
                 {
                     if (slot.Root.activeSelf) slot.Root.SetActive(false);
                     return;
@@ -301,7 +301,7 @@ namespace RoadsOfThePharaohs
             else
             {
                 localPt.x = Mathf.Clamp(localPt.x, -halfW, halfW);
-                localPt.y = Mathf.Clamp(localPt.y, -halfH, halfH - 42f);
+                localPt.y = Mathf.Clamp(localPt.y, bottomLimit, topLimit);
             }
 
             if (!slot.Root.activeSelf) slot.Root.SetActive(true);

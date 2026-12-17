@@ -25,9 +25,9 @@ namespace RoadsOfThePharaohs
         private float _bobTime;
 
         public Action OnBoardRequested;
-        public float MaxForwardSpeed = 16.5f;
-        public float MaxReverseSpeed = 4.5f;
-        public float SailAcceleration = 8.2f;
+        public float MaxForwardSpeed = 11.55f;
+        public float MaxReverseSpeed = 3.15f;
+        public float SailAcceleration = 5.75f;
         public float RudderAcceleration = 85f;
         public float WaterDrag = 1.6f;
 
