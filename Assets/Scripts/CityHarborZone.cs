@@ -35,7 +35,11 @@ namespace RoadsOfThePharaohs
             _trackedBoat = boat;
             _boatCollider = boat != null ? boat.GetComponent<Collider>() : null;
 
-            _triggerBox = gameObject.GetComponent<BoxCollider>() ?? gameObject.AddComponent<BoxCollider>();
+            _triggerBox = gameObject.GetComponent<BoxCollider>();
+            if (_triggerBox == null)
+            {
+                _triggerBox = gameObject.AddComponent<BoxCollider>();
+            }
             _triggerBox.isTrigger = true;
             _triggerBox.center = new Vector3(0f, 1.8f, 0f);
             _triggerBox.size = _zoneSize;
